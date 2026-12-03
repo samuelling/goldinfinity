@@ -1,0 +1,131 @@
+// From dyes to pictures: the processed negative on a light table, and an optical print
+// on colour paper. Both are done spectrally: the negative's spectral density is the sum of
+// its three dye spectra (plus base, mask and any retained silver); an enlarger lamp shines
+// through dichroic filters and the negative onto paper with its own three sensitivities;
+// the paper's dyes are then viewed by reflection under D50 light.
+
+import * as S from './spectra.js';
+
+const NB = 69; // 380..720 nm every 5 nm
+const lamIdx = Array.from({ length: NB }, (_, i) => i); // same grid as profiles (380 + 5i)
+
+export function prepPrintModel(filmProf, paperProf) {
+  const lam = lamIdx.map((i) => S.LAMBDA[i]);
+  const d50 = lam.map((l) => S.planck(l, 5003));
+  const cmf = lam.map((l) => [S.xbar(l), S.ybar(l), S.zbar(l)]);
+  let n50 = 0; for (let i = 0; i < NB; i++) n50 += d50[i] * cmf[i][1];
+  // enlarger: 3200 K halogen lamp behind a heat-absorbing (KG3-like) filter
+  const lamp = lam.map((l) => S.planck(l, 3200) * (l > 690 ? Math.exp(-(l - 690) / 18) : 1));
+  return {
+    lam, d50, cmf, n50, lamp,
+    negDye: [0, 1, 2].map((k) => lamIdx.map((i) => filmProf.dye[k][i])),
+    negBase: lamIdx.map((i) => filmProf.base[i]),
+    papSens: [0, 1, 2].map((k) => lamIdx.map((i) => paperProf.sensE[k][i])),
+    papDye: [0, 1, 2].map((k) => lamIdx.map((i) => paperProf.dye[k][i])),
+    papBase: lamIdx.map((i) => paperProf.base[i]),
+    papLogE: paperProf.logE, papCurves: paperProf.curves,
+  };
+}
+
+// dichroic filter pack, CC units (density x 100) in the complementary band
+export function filterDensity(lam, { y = 0, m = 0, c = 0 }) {
+  const band = (l, a, b) => 1 / (1 + Math.exp(-(l - a) / 6)) * (1 - 1 / (1 + Math.exp(-(l - b) / 6)));
+  return lam.map((l) => (y * band(l, 380, 500) + m * band(l, 495, 590) + c * band(l, 585, 720)) / 100);
+}
+
+function xyzFromSpectrum(M, trans, illum, norm) {
+  let X = 0, Y = 0, Z = 0;
+  for (let i = 0; i < NB; i++) { const e = illum[i] * trans[i]; X += e * M.cmf[i][0]; Y += e * M.cmf[i][1]; Z += e * M.cmf[i][2]; }
+  return [X / norm, Y / norm, Z / norm];
+}
+function toSRGB8(xyz, out, o, gain = 1) {
+  const rgb = S.xyzToLinSRGB(S.d50toD65(xyz));
+  out[o] = Math.round(255 * S.srgbEncode(rgb[0] * gain)); out[o + 1] = Math.round(255 * S.srgbEncode(rgb[1] * gain)); out[o + 2] = Math.round(255 * S.srgbEncode(rgb[2] * gain)); out[o + 3] = 255;
+}
+
+// Spectral density of the negative at one pixel
+export function negDensity(M, d, agD, out) {
+  for (let i = 0; i < NB; i++) out[i] = d[0] * M.negDye[0][i] + d[1] * M.negDye[1][i] + d[2] * M.negDye[2][i] + M.negBase[i] + agD;
+  return out;
+}
+
+// The negative on a D50 light table
+export function renderNegative(M, dye, ag, W, H, { bleach = true, silverDensity = 0.55 } = {}) {
+  const img = new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), T = new Float64Array(NB), dd = [0, 0, 0];
+  for (let p = 0; p < W * H; p++) {
+    dd[0] = dye[p * 3]; dd[1] = dye[p * 3 + 1]; dd[2] = dye[p * 3 + 2];
+    const agD = bleach ? 0 : silverDensity * (ag[p * 3] + ag[p * 3 + 1] + ag[p * 3 + 2]);
+    negDensity(M, dd, agD, D);
+    for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -D[i]);
+    toSRGB8(xyzFromSpectrum(M, T, M.d50, M.n50), img, p * 4, 1.0);
+  }
+  return img;
+}
+
+// Paper exposure (relative) for each layer through a given negative density spectrum
+function paperExposure(M, D, filt, out) {
+  out[0] = out[1] = out[2] = 0;
+  for (let i = 0; i < NB; i++) { const e = M.lamp[i] * Math.pow(10, -(D[i] + filt[i])); out[0] += e * M.papSens[0][i]; out[1] += e * M.papSens[1][i]; out[2] += e * M.papSens[2][i]; }
+  return out;
+}
+function paperXYZ(M, pd) {
+  const T = new Float64Array(NB);
+  for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -(pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]));
+  return xyzFromSpectrum(M, T, M.d50, M.n50);
+}
+function labOf(xyz) { const wp = [0.9642, 1, 0.8249]; const f = (t) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116; const fx = f(xyz[0] / wp[0]), fy = f(xyz[1] / wp[1]), fz = f(xyz[2] / wp[2]); return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]; }
+function invCurve(xs, ys, d) { // monotone density curve -> logE
+  for (let i = 1; i < xs.length; i++) if (ys[i] >= d) { const t = (d - ys[i - 1]) / Math.max(1e-9, ys[i] - ys[i - 1]); return xs[i - 1] + t * (xs[i] - xs[i - 1]); }
+  return xs[xs.length - 1];
+}
+
+// Paper dye amounts that give a neutral mid-grey (L* ≈ 50, a* = b* = 0) under D50
+let _neutral = null;
+export function neutralPaperDensities(M) {
+  if (_neutral) return _neutral;
+  let d = [0.7, 0.7, 0.7];
+  const res = (dd) => { const L = labOf(paperXYZ(M, dd)); return [L[0] - 50, L[1], L[2]]; };
+  for (let it = 0; it < 40; it++) {
+    const r = res(d); if (Math.hypot(...r) < 0.05) break;
+    const J = [0, 1, 2].map((j) => { const q = d.slice(); q[j] += 1e-3; const rq = res(q); return rq.map((v, k) => (v - r[k]) / 1e-3); });
+    const A = [0, 1, 2].map((a) => [0, 1, 2].map((b) => J[b][a])); // A[row=k][col=j] = dr_k/dd_j
+    const dx = S.solve3(A, r.map((v) => -v));
+    d = d.map((v, j) => Math.max(0.05, v + Math.max(-0.3, Math.min(0.3, dx[j]))));
+  }
+  _neutral = d; return d;
+}
+
+// Auto-balance like a printer: find per-layer exposure so that a reference area of the
+// negative prints as neutral grey. Returns gains, plus the equivalent filter pack.
+export function balancePrint(M, refDye, refAgD = 0) {
+  const D = negDensity(M, refDye, refAgD, new Float64Array(NB));
+  const E = paperExposure(M, D, new Float64Array(NB), [0, 0, 0]);
+  const nd = neutralPaperDensities(M);
+  const logEt = [0, 1, 2].map((k) => invCurve(M.papLogE, M.papCurves[k], nd[k]));
+  const logG = [0, 1, 2].map((k) => logEt[k] - Math.log10(E[k]));
+  // express as a subtractive filter pack (CC) + exposure: filters remove the excess
+  const minG = Math.min(...logG);
+  const cc = { c: Math.round(100 * (logG[0] - minG)), m: Math.round(100 * (logG[1] - minG)), y: Math.round(100 * (logG[2] - minG)) };
+  // note: lowering exposure of a layer = adding the filter that absorbs its light, so the
+  // pack is the complement: more Y filtration reduces blue (paper's yellow-forming layer).
+  const pack = { y: Math.max(0, Math.round(100 * (Math.max(...logG) - logG[2])) ), m: Math.max(0, Math.round(100 * (Math.max(...logG) - logG[1]))), c: Math.max(0, Math.round(100 * (Math.max(...logG) - logG[0]))) };
+  void cc;
+  return { logG, pack };
+}
+
+export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = 0.55 }) {
+  const img = new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
+  const filt = filterDensity(M.lam, extraCC);
+  const T = new Float64Array(NB);
+  const off = exposureStops * Math.log10(2);
+  for (let p = 0; p < W * H; p++) {
+    dd[0] = dye[p * 3]; dd[1] = dye[p * 3 + 1]; dd[2] = dye[p * 3 + 2];
+    const agD = bleach ? 0 : silverDensity * (ag[p * 3] + ag[p * 3 + 1] + ag[p * 3 + 2]);
+    negDensity(M, dd, agD, D);
+    paperExposure(M, D, filt, E);
+    for (let k = 0; k < 3; k++) pd[k] = S.interpCurve(M.papLogE, M.papCurves[k], Math.log10(Math.max(1e-30, E[k])) + logG[k] + off);
+    for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -(pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]));
+    toSRGB8(xyzFromSpectrum(M, T, M.d50, M.n50), img, p * 4, 1.0);
+  }
+  return img;
+}

@@ -1,0 +1,20 @@
+# GoldInfinity
+
+A photochemical camera in the browser. Spectral light from a path-traced scene falls on a simulated colour-negative emulsion, forms a latent image grain by grain, and is developed in simulated C-41 chemistry, then printed optically on simulated colour paper.
+
+Live: https://linglab.org/goldinfinity/
+
+## Pipeline
+
+1. **Light** (`js/tracer.js`, `js/spectra.js`): WebGL2 spectral path tracer (hero-wavelength sampling, four wavelengths per path). The Sun is a 5778 K black body behind a Rayleigh + aerosol atmosphere; the sky is the scattered light. Absolute radiometric units throughout.
+2. **Exposure** (`js/emulsion.js`): camera equation → photons per µm² per colour record; irradiation and halation; per-pixel grain counts per sub-layer and size bin, with Poisson photon statistics.
+3. **Latent image** (`js/kinetics.js`): event-by-event Monte Carlo of Gurney–Mott nucleation and growth (hole trapping, recombination, unstable single atoms, dispersity). Reciprocity failure at both ends emerges from it. Tabulated as a LUT over mean absorbed photons and exposure time.
+4. **Development** (`js/develop.js`): reaction–diffusion of developer, bromide and DIR inhibitor, Arrhenius temperature dependence, agitation-controlled exchange with the bath, bromide drag; speck-size-dependent induction then silver growth; dye formation limited by coupler.
+5. **Print** (`js/print.js`): spectral enlarger (3200 K lamp, dichroic filters) through the negative onto paper; paper dyes viewed under D50.
+6. **Calibration** (`tools/calibrate.mjs`): fits grain sensitivity, size spread and silver coverage of fast/medium/slow sub-layers so a simulated step wedge developed in standard C-41 reproduces published characteristic curves.
+
+Run `node tools/calibrate.mjs ultramax400` (or `gold200`) to refit; `REBUILD=1` also rebuilds the kinetics LUT.
+
+## Data
+
+`data/film_*.json` and `data/paper_*.json` are subsets of profiles from the [spektrafilm](https://github.com/andreavolpato/spektrafilm) project by Andrea Volpato, derived from Kodak datasheets, licensed CC BY-SA 4.0 (see `data/SPEKTRAFILM_LICENSE.txt` and `data/CHANGELOG.txt`). The calibration files `data/calib_*.json` are derived from them and are shared under the same licence. GI-400 is calibrated to Kodak UltraMax 400; GI-200 to Kodak Gold 200.
