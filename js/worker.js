@@ -68,7 +68,7 @@ onmessage = async (ev) => {
       const half = 2;
       while (dev.t < total - 1e-9) {
         dev.step(Math.min(dt, total - dev.t));
-        if (dev.t >= nextFrame || dev.t >= total - 1e-9) {
+        if (!m.quiet && (dev.t >= nextFrame || dev.t >= total - 1e-9)) {
           nextFrame += frameEvery;
           const r = dev.render({});
           // during development the film is still full of silver and milky halide: show silver density
@@ -81,7 +81,7 @@ onmessage = async (ev) => {
       const neg = PR.renderNegative(M, result.dye, result.ag, W, H, { bleach });
       post('developed', { neg, W, H }, [neg.buffer]);
     } else if (m.type === 'print') {
-      const ref = refDye(m.ref);
+      const ref = refDye(m.ref && m.ref.point ? m.ref : { kind: 'integral' });
       const bal = PR.balancePrint(M, ref.dye, ref.agD);
       const img = PR.renderPrint(M, result.dye, result.ag, W, H, { logG: bal.logG, exposureStops: m.exposureStops || 0, extraCC: m.extraCC || { y: 0, m: 0, c: 0 }, bleach });
       post('printed', { img, W, H, pack: bal.pack }, [img.buffer]);

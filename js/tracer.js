@@ -7,12 +7,14 @@
 // Radiance L is in W m⁻² sr⁻¹ nm⁻¹, so photons per µm² follow from the exposure equation.
 
 import * as S from './spectra.js';
+import * as SC from './scene.js';
 
 const NT = (S.TR1 - S.TR0) / 5 + 1; // spectral texture width
 
 const VS = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }`;
 
+const CH = SC.CHART, WC = SC.WEDGE_CARD;
 const FS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 layout(location=0) out vec4 o0; layout(location=1) out vec4 o1;
@@ -20,7 +22,7 @@ uniform sampler2D uAccA, uAccB, uSpec;
 uniform vec2 uRes; uniform int uFrame; uniform int uSpp;
 uniform vec3 uCamPos, uCamR, uCamU, uCamF; uniform float uImgDist, uApR, uFocus; uniform vec2 uFilm;
 uniform vec3 uSunDir; uniform float uSunCos, uSkyA, uSunOn;
-uniform vec3 uMat[12]; uniform vec3 uChk[24]; uniform float uWedge[11];
+uniform sampler2D uScene; uniform int uNS, uNB; uniform float uWedge[11];
 const float L0 = ${S.TR0}.0, LR = ${S.TR1 - S.TR0}.0; const int NT = ${NT};
 const float PI = 3.14159265359;
 
@@ -32,18 +34,8 @@ vec4 specRow(int row, float lam){ float x = (lam-L0)/5.0; int i = int(clamp(floo
   return mix(texelFetch(uSpec, ivec2(i,row),0), texelFetch(uSpec, ivec2(i+1,row),0), f); }
 vec4 sigm(vec3 c, vec4 lam){ vec4 x=(lam-555.0)/150.0; vec4 z=c.x*x*x+c.y*x+c.z; return 0.5+z/(2.0*sqrt(1.0+z*z)); }
 
-// ---------------- scene -----------------
-struct Hit { float t; vec3 n; int mat; vec3 p; float u; float v; };
-const int NS = 5;
-const vec4 SPH[NS] = vec4[NS]( vec4(0.02,0.82,0.05,0.07), vec4(0.24,0.805,0.18,0.055), vec4(-0.20,0.81,0.20,0.06), vec4(0.42,0.80,-0.06,0.05), vec4(-0.42,0.81,0.18,0.06) );
-const int SMAT[NS] = int[NS](5,6,7,8,9);
-const int NB = 9;
-const vec3 BMIN[NB] = vec3[NB]( vec3(-0.70,0.70,-0.48), vec3(-0.66,0.0,-0.44), vec3(0.61,0.0,-0.44), vec3(-0.66,0.0,0.39), vec3(0.61,0.0,0.39),
-  vec3(-4.5,0.0,-2.4), vec3(-0.47,0.75,-0.16), vec3(0.03,0.75,-0.32), vec3(-0.47,0.75,-0.145) );
-const vec3 BMAX[NB] = vec3[NB]( vec3(0.70,0.75,0.48), vec3(-0.61,0.70,-0.39), vec3(0.66,0.70,-0.39), vec3(-0.61,0.70,0.44), vec3(0.66,0.70,0.44),
-  vec3(4.5,2.8,-2.2), vec3(-0.11,1.0,-0.145), vec3(0.53,0.84,-0.305), vec3(-0.11,0.755,-0.10) );
-const int BMAT[NB] = int[NB](1,1,1,1,1,2,3,4,10);
-
+// ---------------- scene (geometry and materials live in uScene) -----------------
+struct Hit { float t; vec3 n; int mat; vec3 p; };
 bool hitSphere(vec3 ro, vec3 rd, vec4 s, inout Hit h, int m){
   vec3 oc = ro - s.xyz; float b = dot(oc,rd); float c = dot(oc,oc)-s.w*s.w; float d = b*b-c; if(d<0.0) return false;
   float sq = sqrt(d); float t = -b-sq; if(t<1e-4) t = -b+sq; if(t<1e-4||t>h.t) return false;
@@ -54,35 +46,45 @@ bool hitBox(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, inout Hit h, int m){
   if(tn>tf||tf<1e-4) return false; float t = tn>1e-4?tn:tf; if(t>h.t) return false;
   h.t=t; h.p=ro+rd*t; vec3 c=(bmin+bmax)*0.5, e=(bmax-bmin)*0.5; vec3 d=(h.p-c)/e; vec3 a=abs(d);
   h.n = a.x>a.y&&a.x>a.z? vec3(sign(d.x),0,0) : a.y>a.z? vec3(0,sign(d.y),0) : vec3(0,0,sign(d.z));
-  h.u=(h.p.x-bmin.x)/(bmax.x-bmin.x); h.v=(h.p.y-bmin.y)/(bmax.y-bmin.y); h.mat=m; return true; }
+  h.mat=m; return true; }
 bool scene(vec3 ro, vec3 rd, out Hit h, bool shadow){
   h.t=1e9; h.mat=-1;
   if(rd.y<0.0){ float t=-ro.y/rd.y; if(t>1e-4){ h.t=t; h.p=ro+rd*t; h.n=vec3(0,1,0); h.mat=0; } }
-  for(int i=0;i<NB;i++) hitBox(ro,rd,BMIN[i],BMAX[i],h,BMAT[i]);
-  for(int i=0;i<NS;i++){ if(shadow && SMAT[i]==9) continue; hitSphere(ro,rd,SPH[i],h,SMAT[i]); }
+  for(int i=0;i<32;i++){ if(i>=uNB) break; vec4 a=texelFetch(uScene,ivec2(i,2),0), b=texelFetch(uScene,ivec2(i,3),0); hitBox(ro,rd,a.xyz,b.xyz,h,int(a.w+0.5)); }
+  for(int i=0;i<32;i++){ if(i>=uNS) break; int m=int(texelFetch(uScene,ivec2(i,1),0).x+0.5); if(shadow && m==10) continue; hitSphere(ro,rd,texelFetch(uScene,ivec2(i,0),0),h,m); }
   return h.mat>=0; }
 
 float hash2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float hash3(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+vec3 matA(int m){ return texelFetch(uScene,ivec2(m,4),0).xyz; }
+vec3 matB(int m){ return texelFetch(uScene,ivec2(m,5),0).xyz; }
 // spectral albedo and type: 0 diffuse, 1 plastic, 2 metal, 3 glass
 vec4 albedo(Hit h, vec4 lam, out int type){
-  type = 0; int m = h.mat;
-  if(m==0){ float n = hash2(floor(h.p.xz*60.0)) * 0.6 + hash2(floor(h.p.xz*7.0))*0.4; return mix(sigm(uMat[0],lam), sigm(uMat[1],lam), n); }
-  if(m==1){ float g = 0.75+0.25*sin(h.p.z*55.0+sin(h.p.x*7.0)*2.0) + 0.1*hash2(floor(vec2(h.p.x*3.0,h.p.z*12.0))); return sigm(uMat[2],lam)*g; }
-  if(m==2){ float lap = fract(h.p.y/0.13); float sh = lap<0.08?0.55:1.0; return sigm(uMat[3],lam)*sh; }
-  if(m==3){ // colour checker front face (n = +z)
+  int m = h.mat; vec4 A = texelFetch(uScene,ivec2(m,4),0), Bm = texelFetch(uScene,ivec2(m,5),0);
+  type = int(A.w+0.5); int pat = int(Bm.w+0.5); vec3 p = h.p;
+  if(pat==1){
+    if(abs(p.x)<1.75 && p.z>-2.2 && p.z<1.35){ // flagstone patio
+      vec2 q = p.xz*vec2(2.1,2.5); q.x += 0.5*floor(q.y); vec2 c=floor(q), f=fract(q);
+      float edge = min(min(f.x,1.0-f.x)/2.1, min(f.y,1.0-f.y)/2.5);
+      vec4 st = mix(sigm(matA(1),lam), sigm(matB(1),lam), hash2(c)) * (0.85+0.15*hash2(floor(p.xz*40.0)));
+      return edge<0.012? sigm(matB(1),lam)*0.45 : st; }
+    float n = hash2(floor(p.xz*60.0))*0.6 + hash2(floor(p.xz*7.0))*0.4; return mix(sigm(A.xyz,lam), sigm(Bm.xyz,lam), n); }
+  if(pat==2){ float g = 0.75+0.25*sin(p.z*55.0+sin(p.x*7.0)*2.0) + 0.1*hash2(floor(vec2(p.x*3.0,p.z*12.0))); return sigm(A.xyz,lam)*g; }
+  if(pat==3){ float lap = fract(p.y/0.13); return sigm(A.xyz,lam)*(lap<0.08?0.55:1.0); }
+  if(pat==4){ // colour chart front face (n = +z)
     if(h.n.z<0.5) return vec4(0.04);
-    float x=(h.p.x+0.47)/0.36, y=(h.p.y-0.75)/0.25; float px=x*6.0, py=(1.0-y)*4.0; vec2 f=fract(vec2(px,py)); int ix=int(px), iy=int(py);
+    float x=(p.x-(${CH.x0}))/(${CH.x1 - CH.x0}), y=(p.y-(${CH.y0}))/(${CH.y1 - CH.y0}); float px=x*6.0, py=(1.0-y)*4.0; vec2 f=fract(vec2(px,py)); int ix=int(px), iy=int(py);
     if(f.x<0.09||f.x>0.91||f.y<0.09||f.y>0.91||ix<0||ix>5||iy<0||iy>3) return vec4(0.035);
-    return sigm(uChk[iy*6+ix],lam); }
-  if(m==4){ if(h.n.z<0.5) return vec4(0.8); float x=(h.p.x-0.03)/0.50; int i=int(clamp(x*11.0,0.0,10.0)); float f=fract(x*11.0);
-    float r = uWedge[i]; if(h.p.y>0.825||h.p.y<0.765) r=0.85; return vec4(r); }
-  if(m==5){ type=2; return sigm(uMat[4],lam); }
-  if(m==6){ type=2; return vec4(0.58); }
-  if(m==7){ type=1; return sigm(uMat[5],lam); }
-  if(m==8){ return sigm(uMat[6],lam); }
-  if(m==9){ type=3; return vec4(1.0); }
-  if(m==10){ return vec4(0.04); }
-  return vec4(0.5); }
+    return sigm(texelFetch(uScene,ivec2(iy*6+ix,6),0).xyz,lam); }
+  if(pat==5){ if(h.n.z<0.5) return vec4(0.8); float x=(p.x-(${WC.x0}))/(${WC.x1 - WC.x0}); int i=int(clamp(x*11.0,0.0,10.0));
+    float r = uWedge[i]; if(p.y>${WC.py1}||p.y<${WC.py0}) r=0.85; return vec4(r); }
+  if(pat==6){ float n = hash3(floor(p*16.0)); float n2 = hash3(floor(p*4.0)); return mix(sigm(A.xyz,lam), sigm(Bm.xyz,lam), n*0.7+n2*0.3) * (0.55+0.45*n); }
+  if(pat==7){ return sigm(A.xyz,lam)*(0.6+0.7*hash2(floor(p.xz*35.0))); }
+  if(pat==8){ float u = (abs(h.n.x)>0.5? p.z : p.x)/0.145; float f = fract(u); float tint = 0.8+0.35*hash2(vec2(floor(u),3.0));
+    return sigm(A.xyz,lam)*(f<0.05?0.3:tint)*(0.9+0.1*sin(p.y*90.0+floor(u))); }
+  if(pat==9){ return sigm(A.xyz,lam)*(0.65+0.35*abs(sin(p.y*23.0+hash2(floor(vec2(p.x*20.0,p.z*20.0)))*6.0))); }
+  if(type==3) return vec4(1.0);
+  return sigm(A.xyz,lam); }
 
 vec4 skyRad(vec3 d, vec4 lam, bool withSun){
   vec4 sky = vec4(specRow(1,lam.x).w, specRow(1,lam.y).w, specRow(1,lam.z).w, specRow(1,lam.w).w);
@@ -163,14 +165,6 @@ void main(){
   o0 = pa + vec4(accQ.xyz, float(uSpp)); o1 = pb + vec4(accX.xyz, 0.0);
 }`;
 
-export const MATERIAL_RGB = [
-  [0.050, 0.110, 0.022], [0.085, 0.150, 0.035],   // lawn (two greens)
-  [0.30, 0.16, 0.075],                            // table wood
-  [0.78, 0.66, 0.40],                             // painted clapboard wall
-  [1.00, 0.72, 0.30],                             // gold (metal reflectance)
-  [0.56, 0.035, 0.03],                            // red plastic
-  [0.80, 0.80, 0.78],                             // white matte
-];
 // Classic 24-patch colour chart (approximate sRGB 8-bit values)
 export const CHECKER = [[115, 82, 68], [194, 150, 130], [98, 122, 157], [87, 108, 67], [133, 128, 177], [103, 189, 170],
   [214, 126, 44], [80, 91, 166], [193, 90, 99], [94, 60, 108], [157, 188, 64], [224, 163, 46],
@@ -198,10 +192,28 @@ export function createTracer(canvas, W, H) {
   let cur = 0, frame = 0, spp = 0;
   let specTex = null;
 
-  // materials
-  const matC = MATERIAL_RGB.map((c) => S.fitSigmoid(c));
-  while (matC.length < 12) matC.push([0, 0, 0]);
-  const chkC = CHECKER.map((c) => S.fitSigmoid(c.map((v) => S.srgbDecode(v / 255))));
+  // the world, packed into a float texture
+  const sc = SC.packScene(S.fitSigmoid, S.srgbDecode, CHECKER);
+  const sceneTex = mkTex(sc.W, sc.H, sc.data);
+  let gframe = 0; // never reset: decorrelates noise between successive accumulations
+
+  // viewfinder pass: tone-map the accumulated XYZ straight onto the canvas
+  const FSD = `#version 300 es
+precision highp float; uniform sampler2D uAccA, uAccB; uniform float uExp; out vec4 o;
+float enc(float x){ x=clamp(x,0.0,1.0); return x<=0.0031308? 12.92*x : 1.055*pow(x,1.0/2.4)-0.055; }
+void main(){ ivec2 ip=ivec2(gl_FragCoord.xy); float n=max(texelFetch(uAccA,ip,0).w,1.0); vec3 X=texelFetch(uAccB,ip,0).xyz/n*uExp;
+  vec3 c = mat3(3.2404542,-0.9692660,0.0556434, -1.5371385,1.8760108,-0.2040259, -0.4985314,0.0415560,1.0572252)*X;
+  c = max(c,0.0); c = c/(1.0+c*0.25)*1.25; o = vec4(enc(c.r),enc(c.g),enc(c.b),1.0); }`;
+  const progD = gl.createProgram(); gl.attachShader(progD, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(progD, sh(gl.FRAGMENT_SHADER, FSD)); gl.linkProgram(progD);
+  if (!gl.getProgramParameter(progD, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(progD));
+  function display(exposure) {
+    gl.useProgram(progD); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.bindVertexArray(vao);
+    const t = targets[cur];
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.a); gl.uniform1i(gl.getUniformLocation(progD, 'uAccA'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, t.b); gl.uniform1i(gl.getUniformLocation(progD, 'uAccB'), 1);
+    gl.uniform1f(gl.getUniformLocation(progD, 'uExp'), exposure);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
 
   function setSpectra({ sensP, sun, sky }) {
     // rows: 0 = (sR, sG, sB, ybar), 1 = (xbar, zbar, sunIrr, skyRad); sampled 380..740 every 5 nm
@@ -228,11 +240,12 @@ export function createTracer(canvas, W, H) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.a); gl.uniform1i(U('uAccA'), 0);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.b); gl.uniform1i(U('uAccB'), 1);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, specTex); gl.uniform1i(U('uSpec'), 2);
-    gl.uniform2f(U('uRes'), W, H); gl.uniform1i(U('uFrame'), frame); gl.uniform1i(U('uSpp'), samples);
+    gl.uniform2f(U('uRes'), W, H); gl.uniform1i(U('uFrame'), gframe++); gl.uniform1i(U('uSpp'), samples);
     gl.uniform3fv(U('uCamPos'), cam.pos); gl.uniform3fv(U('uCamR'), cam.right); gl.uniform3fv(U('uCamU'), cam.up); gl.uniform3fv(U('uCamF'), cam.fwd);
     gl.uniform1f(U('uImgDist'), cam.imgDist); gl.uniform1f(U('uApR'), cam.apR); gl.uniform1f(U('uFocus'), cam.focus); gl.uniform2f(U('uFilm'), cam.film[0], cam.film[1]);
     gl.uniform3fv(U('uSunDir'), light.sunDir); gl.uniform1f(U('uSunCos'), Math.cos(0.00465)); gl.uniform1f(U('uSkyA'), light.skyA ?? 1.5); gl.uniform1f(U('uSunOn'), light.sunOn ? 1 : 0);
-    gl.uniform3fv(U('uMat'), matC.flat()); gl.uniform3fv(U('uChk'), chkC.flat()); gl.uniform1fv(U('uWedge'), WEDGE);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, sceneTex); gl.uniform1i(U('uScene'), 3);
+    gl.uniform1i(U('uNS'), sc.nS); gl.uniform1i(U('uNB'), sc.nB); gl.uniform1fv(U('uWedge'), WEDGE);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     cur = 1 - cur; frame++; spp += samples;
     return spp;
@@ -251,19 +264,33 @@ export function createTracer(canvas, W, H) {
     }
     return { Q, XYZ, spp };
   }
-  return { gl, W, H, setCamera, setLight, render, read, reset, get spp() { return spp; } };
+  return { gl, W, H, setCamera, setLight, render, read, reset, display, get spp() { return spp; }, get camera() { return cam; } };
 }
 
-// Camera model: 50 mm lens on a 36 x 24 mm frame
-export function makeCamera({ yawDeg = 0, pitchDeg = -24, dist = 1.62, focal = 0.05, fnum = 11, focusM = 1.62, target = [0, 0.80, 0.0] } = {}) {
+// Camera model: thin lens on a 36 x 24 mm frame, free position and orientation
+export function makeCamera({ pos = [0, 1.46, 1.48], yawDeg = 0, pitchDeg = -24, focal = 0.05, fnum = 11, focusM = 1.62 } = {}) {
   const yaw = yawDeg * Math.PI / 180, pitch = pitchDeg * Math.PI / 180;
   const fwd = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
-  const pos = [target[0] - fwd[0] * dist, target[1] - fwd[1] * dist, target[2] - fwd[2] * dist];
   const norm = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };
   const right = norm([-fwd[2], 0, fwd[0]]);
   const up = [right[1] * fwd[2] - right[2] * fwd[1], right[2] * fwd[0] - right[0] * fwd[2], right[0] * fwd[1] - right[1] * fwd[0]];
-  const imgDist = focal * focusM / (focusM - focal); // thin lens
-  return { pos, fwd, right, up, imgDist, focal, fnum, apR: focal / (2 * fnum), focus: focusM, film: [0.036, 0.024], bellows: imgDist / focal };
+  const f = Math.max(focusM, focal * 1.5);
+  const imgDist = focal * f / (f - focal); // thin lens
+  return { pos: pos.slice(), yawDeg, pitchDeg, fwd, right, up, imgDist, focal, fnum, apR: focal / (2 * fnum), focus: f, film: [0.036, 0.024], bellows: imgDist / focal };
+}
+// direction through a point of the picture (u, v in 0..1, v down)
+export function pixelRay(cam, u, v) {
+  const fx = (u - 0.5) * cam.film[0], fy = (0.5 - v) * cam.film[1];
+  const d = [0, 1, 2].map((k) => cam.right[k] * fx + cam.up[k] * fy + cam.fwd[k] * cam.imgDist);
+  const l = Math.hypot(...d); return d.map((x) => x / l);
+}
+// where a world point lands in the picture, in pixels (null if behind the camera)
+export function projectPoint(cam, p, W, H) {
+  const d = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const z = dot(d, cam.fwd); if (z <= 0.05) return null;
+  const fx = dot(d, cam.right) / z * cam.imgDist, fy = dot(d, cam.up) / z * cam.imgDist;
+  return [(fx / cam.film[0] + 0.5) * W, (0.5 - fy / cam.film[1]) * H, z];
 }
 
 export function sunDirection(elevDeg, azDeg) {

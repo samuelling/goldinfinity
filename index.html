@@ -21,7 +21,7 @@
 
 <main id="guided">
   <nav class="steps" aria-label="Steps">
-    <button data-step="1" class="on"><b>1</b> Light</button>
+    <button data-step="1" class="on"><b>1</b> Shoot</button>
     <button data-step="2" disabled><b>2</b> Expose</button>
     <button data-step="3" disabled><b>3</b> Develop</button>
     <button data-step="4" disabled><b>4</b> Print</button>
@@ -34,22 +34,34 @@
         <canvas id="gl" width="768" height="512" aria-label="Viewfinder"></canvas>
         <canvas id="view" width="768" height="512" hidden></canvas>
         <div class="overlay" id="overlay"></div>
+        <div class="vf" id="vf">
+          <div class="af" id="af"></div>
+          <div class="vfhint" id="vfhint">drag to look · WASD to walk · tap to focus</div>
+          <div class="joy" id="joy" hidden><i id="joyKnob"></i></div>
+          <button class="shutter" id="shutterBtn" aria-label="Take the picture"></button>
+          <div class="hold" id="hold" hidden>Hold still · gathering light <span id="holdN"></span></div>
+        </div>
         <div class="busy" id="busy" hidden><div class="bar"><i id="busyBar"></i></div><span id="busyText"></span></div>
       </div>
       <div class="caption" id="caption"></div>
+      <div class="viewer" id="viewer" hidden><button class="ghost sm" id="closeViewer">Back to the yard</button><span id="viewerInfo"></span><button class="ghost sm" id="viewerSave">Save print</button></div>
       <div class="viewtabs" id="viewtabs" hidden>
         <button data-view="print" class="on">Print</button>
         <button data-view="negative">Negative</button>
         <button data-view="latent">Latent image</button>
         <button data-view="scene">Scene</button>
       </div>
+      <div class="roll" id="roll">
+        <div class="rollhead"><span id="rollCount">Roll · no pictures yet</span><span id="labStatus"></span><button class="ghost sm" id="newRoll" hidden>New roll</button></div>
+        <div class="strip" id="strip"></div>
+      </div>
     </section>
 
     <section class="panel">
       <!-- Step 1 -->
       <div class="step" data-step="1">
-        <h2>Light the scene</h2>
-        <p class="lede">Sunlight is a 5778 K black body seen through a Rayleigh and aerosol atmosphere. The path tracer follows individual wavelengths from the film, through a 50 mm lens, into the scene.</p>
+        <h2>Walk and shoot</h2>
+        <p class="lede">Drag the picture to look around. Walk with W A S D or the arrow keys (Q and E to crouch and stand), or the joystick on a phone. Tap to focus. The viewfinder is the spectral path tracer itself, so it sharpens while you hold still.</p>
         <div class="field"><label>Light</label>
           <div class="seg" id="lightPreset">
             <button data-p="noon" class="on">Noon sun</button><button data-p="afternoon">Afternoon</button><button data-p="golden">Golden hour</button><button data-p="overcast">Overcast</button>
@@ -57,11 +69,15 @@
         <div class="field"><label>Film</label>
           <div class="seg" id="stock"><button data-s="ultramax400" class="on">GI-400</button><button data-s="gold200">GI-200</button></div>
           <small id="stockNote"></small></div>
+        <div class="field"><label>Lens</label>
+          <div class="seg" id="lens"><button data-f="0.028">28 mm</button><button data-f="0.035">35 mm</button><button data-f="0.05" class="on">50 mm</button><button data-f="0.085">85 mm</button></div></div>
         <div class="field"><label for="fnum">Aperture <output id="fnumOut"></output></label><input type="range" id="fnum" min="0" max="7" step="1" value="5"></div>
-        <div class="field"><label for="focus">Focus <output id="focusOut"></output></label><input type="range" id="focus" min="0.6" max="6" step="0.02" value="1.62"></div>
-        <div class="field"><label for="yaw">Camera angle <output id="yawOut"></output></label><input type="range" id="yaw" min="-25" max="25" step="1" value="0"></div>
-        <div class="progressline"><span id="sppOut">0</span> samples per pixel <span id="sppHint"></span></div>
-        <button class="go" id="toExpose">Meter and continue</button>
+        <div class="field"><label for="comp">Exposure compensation <output id="compOut"></output></label><input type="range" id="comp" min="-3" max="3" step="0.33" value="0"></div>
+        <div class="meter"><div><span class="k">Focus</span><span id="focusOut" class="v"></span></div><div><span class="k">Meter</span><span id="liveMeter" class="v">…</span></div></div>
+        <div class="field"><label>After the shutter</label>
+          <div class="seg" id="procMode"><button data-m="lab" class="on">Lab (automatic)</button><button data-m="darkroom">Darkroom (step by step)</button></div>
+          <small id="procNote">Each frame is exposed at the meter reading, developed in standard C-41 and printed, while you keep walking.</small></div>
+        <button class="go" id="shoot">Take the picture</button>
       </div>
 
       <!-- Step 2 -->

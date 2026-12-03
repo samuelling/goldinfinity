@@ -1,7 +1,8 @@
 import * as S from './spectra.js';
 import * as K from './kinetics.js';
-import { createTracer, makeCamera, sunDirection, WEDGE } from './tracer.js';
+import { createTracer, makeCamera, sunDirection, pixelRay, projectPoint, WEDGE } from './tracer.js';
 import { DEFAULT_CHEM } from './develop.js';
+import { raycast, collide, CHART, WEDGE_CARD } from './scene.js';
 
 const W = 768, H = 512, PX_UM = 36000 / W;
 const FSTOPS = [2, 2.8, 4, 5.6, 8, 11, 16, 22];
@@ -17,31 +18,38 @@ const STOCKS = {
   gold200: { calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json', note: 'ISO 200, calibrated to Kodak Gold 200 datasheet curves.' },
 };
 const DEV_PRESETS = { pull: { temp: 37.8, time: 150 }, std: { temp: 37.8, time: 195 }, push1: { temp: 37.8, time: 255 }, push2: { temp: 37.8, time: 330 } };
+const ROLL_LEN = 36;
 
 const $ = (id) => document.getElementById(id);
 const st = {
-  stock: 'ultramax400', light: 'noon', fnumIdx: 5, focus: 1.62, yaw: 0, shutterIdx: 6,
-  sppTarget: 160, kin: { ...K.DEFAULT_KIN }, chemX: {}, spread: { halation: [0.045, 0.012, 0.003], baseUm: 125, irradiationUm: [9, 6, 3.5] },
+  stock: 'ultramax400', light: 'noon', fnumIdx: 5, focal: 0.05, comp: 0, mode: 'lab', shutterIdx: 6,
+  pos: [0, 1.46, 1.48], yaw: 0, pitch: -24, focus: 1.62, focusLock: false, afUV: [0.5, 0.5],
+  sppTarget: 192, kin: { ...K.DEFAULT_KIN }, chemX: {}, spread: { halation: [0.045, 0.012, 0.003], baseUm: 125, irradiationUm: [9, 6, 3.5] },
   sunElev: null, sunAz: null, turb: null,
   dev: { temp: 37.8, time: 195, agitation: 'rotary', dilution: 1, bleach: true },
   print: { ref: 'gray', exp: 0, y: 0, m: 0 },
   images: {}, step: 1, maxStep: 1, loupeView: 'dye', loupeAt: null,
+  meterL: null, capturing: false, shot: null, roll: [], viewing: null,
 };
 const data = {};
 
 // ---------------- worker plumbing ----------------
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-let pending = null;
+let pending = null, quietJob = false;
 worker.onmessage = (ev) => {
   const m = ev.data;
-  if (m.type === 'progress') { setBusy(true, m.p, m.what === 'expose' ? 'Absorbing photons, grain by grain…' : 'Simulating latent-image kinetics…'); return; }
+  if (m.type === 'progress') { if (!quietJob) setBusy(true, m.p, m.what === 'expose' ? 'Absorbing photons, grain by grain…' : 'Simulating latent-image kinetics…'); return; }
   if (m.type === 'devFrame') { onDevFrame(m); return; }
   if (m.type === 'error') { console.error(m.message); showError(m.message); if (pending) { pending.reject(new Error(m.message)); pending = null; } setBusy(false); return; }
   if (pending && m.type === pending.want) { const p = pending; pending = null; p.resolve(m); }
 };
-function call(type, payload, want, transfer) {
+function rawCall(type, payload, want, transfer) {
   return new Promise((resolve, reject) => { pending = { want, resolve, reject }; worker.postMessage({ type, ...payload }, transfer || []); });
 }
+// one job at a time in the darkroom: the lab and you share the worker
+let jobs = Promise.resolve();
+function enqueue(fn) { const p = jobs.then(fn); jobs = p.catch((e) => { console.error(e); }); return p; }
+function call(type, payload, want, transfer) { return enqueue(() => rawCall(type, payload, want, transfer)); }
 function setBusy(on, p = 0, text = '') {
   $('busy').hidden = !on; $('busyBar').style.width = Math.round(100 * p) + '%'; if (text) $('busyText').textContent = text;
 }
@@ -57,45 +65,68 @@ async function loadStock(stock) {
   $('stockNote').textContent = s.note;
 }
 
-// ---------------- tracer & viewfinder ----------------
-let tracer = null, frameCount = 0, traceDirty = true;
-function camera() { return makeCamera({ yawDeg: st.yaw, fnum: FSTOPS[st.fnumIdx], focusM: st.focus }); }
+// ---------------- camera, light, viewfinder ----------------
+let tracer = null;
+function camera() { return makeCamera({ pos: st.pos, yawDeg: st.yaw, pitchDeg: st.pitch, focal: st.focal, fnum: FSTOPS[st.fnumIdx], focusM: st.focus }); }
 function lightParams() {
   const L = LIGHTS[st.light];
   const elev = st.sunElev ?? L.elev, az = st.sunAz ?? L.az, turb = st.turb ?? L.turb;
   const day = S.daylight(elev, { turbidity: turb, overcast: L.overcast });
   return { sensP: data.film.sensP, sun: day.sun, sky: day.sky, sunDir: sunDirection(elev, az), sunOn: L.overcast < 1, skyA: L.overcast ? 0.6 : 1.5, elev, az, day };
 }
+let lastMove = 0;
+function cameraChanged() { if (tracer) tracer.setCamera(camera()); lastMove = performance.now(); }
 function resetTrace() {
   if (!tracer) return;
-  tracer.setCamera(camera()); tracer.setLight(lightParams()); frameCount = 0; traceDirty = true;
-  invalidateFrom(2);
+  tracer.setLight(lightParams()); tracer.setCamera(camera()); st.meterL = null;
 }
 function invalidateFrom(step) {
-  if (st.maxStep >= step) { st.maxStep = step - 1 || 1; if (step <= 2) { st.images = {}; } updateSteps(); }
+  if (st.maxStep >= step) { st.maxStep = step - 1 || 1; updateSteps(); }
 }
-function loop() {
-  if (tracer && st.step === 1 && tracer.spp < st.sppTarget) {
-    tracer.render(4); frameCount++;
-    if (frameCount % 5 === 1 || tracer.spp >= st.sppTarget) drawViewfinder();
-    $('sppOut').textContent = tracer.spp;
-    $('sppHint').textContent = tracer.spp >= st.sppTarget ? '· converged enough' : '· light still arriving…';
+// autofocus: distance along the optical axis to whatever is under the AF point
+function autofocus() {
+  const cam = makeCamera({ pos: st.pos, yawDeg: st.yaw, pitchDeg: st.pitch, focal: st.focal, fnum: 8, focusM: 3 });
+  const d = pixelRay(cam, st.afUV[0], st.afUV[1]);
+  const h = raycast(cam.pos, d, 200);
+  const z = h ? h.t * (d[0] * cam.fwd[0] + d[1] * cam.fwd[1] + d[2] * cam.fwd[2]) : 60;
+  st.focus = Math.max(0.35, Math.min(60, z));
+  $('focusOut').textContent = (st.focus >= 30 ? '∞' : st.focus.toFixed(2) + ' m') + (st.focusLock ? ' · locked' : '');
+  const af = $('af'); af.style.left = (100 * st.afUV[0]) + '%'; af.style.top = (100 * st.afUV[1]) + '%'; af.classList.toggle('locked', st.focusLock);
+}
+
+// movement input
+const keys = new Set();
+let joy = null, drag = null, lastT = performance.now(), meterTick = 0;
+function moveStep(dt) {
+  if (st.capturing || st.step !== 1 || st.viewing !== null) return false;
+  let f = 0, r = 0, u = 0;
+  if (keys.has('w') || keys.has('arrowup')) f += 1; if (keys.has('s') || keys.has('arrowdown')) f -= 1;
+  if (keys.has('d') || keys.has('arrowright')) r += 1; if (keys.has('a') || keys.has('arrowleft')) r -= 1;
+  if (keys.has('e')) u += 1; if (keys.has('q')) u -= 1;
+  if (joy) { f += -joy.y; r += joy.x; }
+  if (!f && !r && !u) return false;
+  const sp = (keys.has('shift') ? 2.6 : 1.3) * dt, yaw = st.yaw * Math.PI / 180;
+  st.pos[0] += (Math.sin(yaw) * f + Math.cos(yaw) * r) * sp;
+  st.pos[2] += (-Math.cos(yaw) * f + Math.sin(yaw) * r) * sp;
+  st.pos[1] = Math.max(0.25, Math.min(2.1, st.pos[1] + u * 0.8 * dt));
+  collide(st.pos);
+  return true;
+}
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  if (tracer && st.step === 1 && st.viewing === null) {
+    if (moveStep(dt)) { if (!st.focusLock) autofocus(); cameraChanged(); }
+    const moving = now - lastMove < 120;
+    if (st.capturing || tracer.spp < 512) tracer.render(moving ? 1 : 4);
+    // light meter: read the accumulated scene every so often while still
+    if (!moving && tracer.spp >= 16 && (++meterTick % 45 === 0 || st.meterL === null)) { const r = tracer.read(); st.meterL = meterLuminance(r.XYZ); updateLiveMeter(); }
+    tracer.display(st.meterL ? 0.18 / st.meterL * 0.9 : 1e-3);
+    if (st.capturing) {
+      $('holdN').textContent = `${Math.min(tracer.spp, st.sppTarget)}/${st.sppTarget}`;
+      if (tracer.spp >= st.sppTarget) finishCapture();
+    }
   }
   requestAnimationFrame(loop);
-}
-let lastRead = null;
-function drawViewfinder() {
-  lastRead = tracer.read();
-  const { XYZ } = lastRead;
-  const Lm = meterLuminance(XYZ);
-  const img = new ImageData(W, H), d = img.data, k = 0.18 / Math.max(1e-6, Lm) * 0.9;
-  for (let i = 0; i < W * H; i++) {
-    const rgb = S.xyzToLinSRGB([XYZ[i * 3] * k, XYZ[i * 3 + 1] * k, XYZ[i * 3 + 2] * k]);
-    for (let c = 0; c < 3; c++) { const v = Math.max(0, rgb[c]); d[i * 4 + c] = 255 * S.srgbEncode(v / (1 + v * 0.25) * 1.25); }
-    d[i * 4 + 3] = 255;
-  }
-  st.images.scene = img;
-  showImage(img);
 }
 function meterLuminance(XYZ) { // centre-weighted average luminance, cd/m²
   let s = 0, w = 0;
@@ -105,8 +136,116 @@ function meterLuminance(XYZ) { // centre-weighted average luminance, cd/m²
   }
   return s / w;
 }
+function meteredShutter(L, cam) { // aperture priority, ISO 2720 K = 12.5, TTL so bellows counts
+  const N = cam.fnum * cam.bellows; return N * N * 12.5 / (L * data.calib.iso) * Math.pow(2, st.comp);
+}
+function updateLiveMeter() {
+  if (!st.meterL) return;
+  const t = meteredShutter(st.meterL, camera()), ts = snapT(t);
+  const clip = t < SHUTTERS[0] * 0.75 ? ' (fastest speed: overexposed)' : t > 30 * 1.4 ? ' (longest speed: underexposed)' : '';
+  $('liveMeter').textContent = `EV ${Math.log2(st.meterL * 100 / 12.5).toFixed(1)} · ${fmtShutter(ts)} at f/${FSTOPS[st.fnumIdx]}${clip}`;
+}
 
-// ---------------- display ----------------
+// ---------------- taking the picture ----------------
+function startCapture() {
+  if (st.capturing || !tracer) return;
+  if (st.roll.length >= ROLL_LEN && st.mode === 'lab') { $('labStatus').textContent = 'Roll finished: load a new roll'; return; }
+  st.capturing = true; tracer.setCamera(camera());
+  $('hold').hidden = false; $('shutterBtn').disabled = true; $('shoot').disabled = true;
+}
+function finishCapture() {
+  st.capturing = false; $('hold').hidden = true; $('shutterBtn').disabled = false; $('shoot').disabled = false;
+  const read = tracer.read(); const cam = camera();
+  const L = meterLuminance(read.XYZ); st.meterL = L;
+  const t = meteredShutter(L, cam); const shutter = snapT(Math.max(SHUTTERS[0], Math.min(30, t)));
+  st.shot = { read, cam, L, shutter, light: st.light, stock: st.stock, id: Date.now() };
+  $('frame').classList.remove('flash'); void $('frame').offsetWidth; $('frame').classList.add('flash');
+  // a clean scene picture for the darkroom's "Scene" view
+  const img = new ImageData(W, H), d = img.data, k = 0.18 / L * 0.9;
+  for (let i = 0; i < W * H; i++) {
+    const rgb = S.xyzToLinSRGB([read.XYZ[i * 3] * k, read.XYZ[i * 3 + 1] * k, read.XYZ[i * 3 + 2] * k]);
+    for (let c = 0; c < 3; c++) { const v = Math.max(0, rgb[c]); d[i * 4 + c] = 255 * S.srgbEncode(v / (1 + v * 0.25) * 1.25); }
+    d[i * 4 + 3] = 255;
+  }
+  st.shot.sceneImg = img;
+  if (st.mode === 'lab') { st.images = {}; st.maxStep = 1; updateSteps(); labProcess(st.shot); }
+  else {
+    st.images = { scene: img }; st.shutterIdx = SHUTTERS.indexOf(shutter); $('shutter').value = st.shutterIdx;
+    st.maxStep = 2; goStep(2);
+  }
+}
+
+// ---------------- the roll ----------------
+let labCount = 0;
+function toURL(imgData, w = W, h = H, scale = 1) {
+  const c = document.createElement('canvas'); c.width = w * scale; c.height = h * scale;
+  const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h; tmp.getContext('2d').putImageData(imgData, 0, 0);
+  c.getContext('2d').drawImage(tmp, 0, 0, c.width, c.height);
+  return new Promise((res) => c.toBlob((b) => res(URL.createObjectURL(b)), 'image/jpeg', 0.92));
+}
+function labProcess(shot) {
+  const n = st.roll.length + 1;
+  const entry = { n, pending: true, shot: { cam: shot.cam, shutter: shot.shutter, light: shot.light, stock: shot.stock } };
+  st.roll.push(entry); renderRoll();
+  labCount++; updateLabStatus();
+  const Q = shot.read.Q.map((q) => Float32Array.from(q));
+  enqueue(async () => {
+    quietJob = true;
+    try {
+      await rawCall('expose', { Q, W, H, pxUm: PX_UM, shutter: shot.shutter, fnum: shot.cam.fnum, bellows: shot.cam.bellows, spread: st.spread, seed: (Math.random() * 1e9) | 0 }, 'exposed');
+      const chem = { ...st.chemX, tempC: 37.8, timeS: 195, agitation: 'rotary', dilution: 1 };
+      const dv = await rawCall('develop', { chem, bleach: true, quiet: true }, 'developed');
+      const gp = grayPatchPx(shot.cam);
+      const pr = await rawCall('print', { ref: gp ? { kind: 'region', point: gp } : { kind: 'integral' }, exposureStops: 0, extraCC: { y: 0, m: 0, c: 0 } }, 'printed');
+      entry.print = await toURL(new ImageData(new Uint8ClampedArray(pr.img), W, H));
+      entry.neg = await toURL(new ImageData(new Uint8ClampedArray(dv.neg), W, H));
+      entry.pending = false;
+    } finally { quietJob = false; labCount--; updateLabStatus(); renderRoll(); }
+  });
+}
+function addDarkroomToRoll() {
+  if (!st.images.print || !st.shot) return;
+  const prev = st.roll.find((e) => e.shotId === st.shot.id);
+  const entry = prev || { n: st.roll.length + 1, shotId: st.shot.id, shot: { cam: st.shot.cam, shutter: SHUTTERS[st.shutterIdx], light: st.shot.light, stock: st.shot.stock } };
+  if (!prev) st.roll.push(entry);
+  Promise.all([toURL(st.images.print), toURL(st.images.negative)]).then(([p, n]) => { entry.print = p; entry.neg = n; entry.darkroom = true; renderRoll(); });
+}
+function updateLabStatus() { $('labStatus').textContent = labCount ? `in the lab: ${labCount} frame${labCount > 1 ? 's' : ''}…` : ''; }
+function renderRoll() {
+  const strip = $('strip'); strip.innerHTML = '';
+  $('rollCount').textContent = st.roll.length ? `Roll · ${st.roll.length} of ${ROLL_LEN} · ${STOCKS[st.stock] ? data.calib.label : ''}` : 'Roll · no pictures yet';
+  $('newRoll').hidden = !st.roll.length;
+  for (const e of st.roll) {
+    const f = document.createElement('figure'); f.className = (e.pending ? 'pending' : '') + (st.viewing === e.n ? ' on' : '');
+    const img = document.createElement('img'); img.alt = 'Frame ' + e.n;
+    img.src = e.print || (e === st.roll[st.roll.length - 1] && st.shot && st.shot.sceneImg ? '' : '');
+    if (!e.print) { img.style.width = '108px'; img.style.background = '#1a120a'; }
+    const cap = document.createElement('figcaption'); cap.textContent = e.pending ? `${e.n} · developing` : String(e.n);
+    f.append(img, cap);
+    if (!e.pending && e.print) f.addEventListener('click', () => openViewer(e.n));
+    strip.appendChild(f);
+  }
+  strip.scrollLeft = strip.scrollWidth;
+}
+function openViewer(n, which = 'print') {
+  const e = st.roll.find((x) => x.n === n); if (!e) return;
+  st.viewing = n; st.viewWhich = which;
+  if (st.step !== 1) goStep(1);
+  $('gl').hidden = true; view.hidden = false; $('vf').hidden = true; $('viewer').hidden = false; $('viewtabs').hidden = false;
+  for (const b of document.querySelectorAll('#viewtabs button')) { b.hidden = !['print', 'negative'].includes(b.dataset.view); b.classList.toggle('on', b.dataset.view === which); }
+  const im = new Image(); im.onload = () => { view.width = W; view.height = H; vctx.drawImage(im, 0, 0, W, H); }; im.src = which === 'print' ? e.print : e.neg;
+  const s = e.shot; const fl = Math.round(s.cam.focal * 1000);
+  $('viewerInfo').textContent = `Frame ${e.n} · ${fl} mm · f/${s.cam.fnum} · ${fmtShutter(s.shutter)} · ${LIGHTS[s.light].label}${e.darkroom ? ' · darkroom print' : ''}`;
+  $('caption').textContent = which === 'print' ? 'Optical print on colour paper, viewed under D50' : 'The processed negative on a light table (D50)';
+  renderRoll();
+}
+function closeViewer() {
+  st.viewing = null; $('viewer').hidden = true; $('viewtabs').hidden = true;
+  for (const b of document.querySelectorAll('#viewtabs button')) b.hidden = false;
+  goStep(1); renderRoll();
+}
+
+// ---------------- darkroom display ----------------
 const view = $('view'), vctx = view.getContext('2d');
 function showImage(img, w = W, h = H) {
   if (img instanceof ImageData) { if (view.width !== img.width) { view.width = img.width; view.height = img.height; } vctx.putImageData(img, 0, 0); }
@@ -115,7 +254,8 @@ function showImage(img, w = W, h = H) {
 }
 function drawOverlay() {
   const o = $('overlay'); o.innerHTML = '';
-  if (st.step === 4 && st.print.ref === 'gray' && st.curView === 'print') marker(grayPatchPx(), 'balance');
+  const gp = st.shot && grayPatchPx(st.shot.cam);
+  if (st.step === 4 && st.print.ref === 'gray' && st.curView === 'print' && gp) marker(gp, 'balance');
   if (st.step === 5 && st.loupeAt) marker([...st.loupeAt, 3], '');
 }
 function marker([x, y, r], label) {
@@ -125,18 +265,33 @@ function marker([x, y, r], label) {
   if (label) { const t = document.createElement('span'); t.textContent = label; Object.assign(t.style, { position: 'absolute', top: '100%', left: '50%', transform: 'translateX(-50%)', fontSize: '11px', color: '#f3cf72', textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }); m.appendChild(t); }
   $('overlay').appendChild(m);
 }
-function project(p) {
-  const c = camera(); const d = [p[0] - c.pos[0], p[1] - c.pos[1], p[2] - c.pos[2]];
-  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const z = dot(d, c.fwd), fx = dot(d, c.right) / z * c.imgDist, fy = dot(d, c.up) / z * c.imgDist;
-  return [Math.round((fx / 0.036 + 0.5) * W), Math.round((0.5 - fy / 0.024) * H)];
+// is a world point visible in this photograph? (in frame and not hidden behind something)
+function visiblePx(cam, p, margin = 4) {
+  const q = projectPoint(cam, p, W, H); if (!q) return null;
+  if (q[0] < margin || q[0] > W - margin || q[1] < margin || q[1] > H - margin) return null;
+  const d = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]], L = Math.hypot(...d);
+  const h = raycast(cam.pos, d.map((x) => x / L), L - 0.01);
+  if (h) return null;
+  return [Math.round(q[0]), Math.round(q[1])];
 }
-function grayPatchPx() { const [x, y] = project([-0.26, 0.78125, -0.144]); return [x, y, 3]; }
-function wedgePx() { return WEDGE.map((_, i) => { const [x, y] = project([0.03 + (i + 0.5) * 0.5 / 11, 0.795, -0.304]); return [x, y, 2]; }); }
+function grayPatchPx(cam) {
+  if (!cam) return null;
+  const p = [CHART.x0 + 3.5 / 6 * (CHART.x1 - CHART.x0), CHART.y0 + (CHART.y1 - CHART.y0) * (1 - 3.5 / 4), CHART.z + 0.002];
+  const q = visiblePx(cam, p); if (!q) return null;
+  // patch must be big enough in the frame to average over
+  const q2 = projectPoint(cam, [p[0] + 0.02, p[1], p[2]], W, H);
+  const r = Math.floor(Math.abs(q2[0] - q[0]) * 0.8);
+  return r >= 1 ? [q[0], q[1], Math.min(6, r)] : null;
+}
+function wedgePx(cam) {
+  const pts = WEDGE.map((_, i) => visiblePx(cam, [WEDGE_CARD.x0 + (i + 0.5) * (WEDGE_CARD.x1 - WEDGE_CARD.x0) / 11, (WEDGE_CARD.py0 + WEDGE_CARD.py1) / 2, WEDGE_CARD.z + 0.002]));
+  return pts.every(Boolean) ? pts.map((q) => [q[0], q[1], 1]) : null;
+}
 
 function setView(v) {
   st.curView = v;
   for (const b of document.querySelectorAll('#viewtabs button')) b.classList.toggle('on', b.dataset.view === v);
+  if (st.viewing !== null) { openViewer(st.viewing, v); return; }
   const img = st.images[v]; if (img) showImage(img);
   const caps = { print: 'Optical print on colour paper, viewed under D50', negative: 'The processed negative on a light table (D50)', latent: 'Latent image: share of grain area carrying a developable silver speck (R, G, B records)', scene: 'Scene luminance through the viewfinder (no film)' };
   $('caption').textContent = caps[v] || '';
@@ -152,16 +307,19 @@ function goStep(n) {
   st.step = n; st.maxStep = Math.max(st.maxStep, n);
   for (const s of document.querySelectorAll('.step')) s.hidden = +s.dataset.step !== n;
   updateSteps();
-  $('viewtabs').hidden = n < 3 || !st.images.negative;
-  if (n === 1) { st.curView = 'scene'; if (st.images.scene) showImage(st.images.scene); $('caption').textContent = 'Viewfinder: spectral render of the scene'; }
-  if (n === 2) { updateMeter(); if (st.images.latent) setView('latent'); else { st.curView = 'scene'; if (st.images.scene) showImage(st.images.scene); } }
+  const live = n === 1 && st.viewing === null;
+  $('gl').hidden = !live; view.hidden = live; $('vf').hidden = !live;
+  if (n !== 1 && st.viewing !== null) { st.viewing = null; $('viewer').hidden = true; for (const b of document.querySelectorAll('#viewtabs button')) b.hidden = false; }
+  $('viewtabs').hidden = st.viewing === null && (n < 3 || !st.images.negative);
+  $('overlay').innerHTML = '';
+  if (live) { $('caption').textContent = 'Viewfinder: the spectral path tracer, live'; if (tracer) tracer.setCamera(camera()); }
+  if (n === 2) { updateMeter(); if (st.images.latent) setView('latent'); else { st.curView = 'scene'; if (st.images.scene) showImage(st.images.scene); $('caption').textContent = 'Your framed picture, before any film is involved'; } }
   if (n === 3 && st.images.negative) setView('negative');
   if (n === 4) { if (st.images.print) setView('print'); else doPrint(); }
   if (n === 5) { setView(st.images.print ? 'print' : 'negative'); }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// ---------------- Step 1 controls ----------------
+// ---------------- controls ----------------
 function seg(id, attr, fn) {
   $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of $(id).children) x.classList.toggle('on', x === b); fn(b.dataset[attr]); });
 }
@@ -169,13 +327,12 @@ function setSegOn(id, attr, val) { for (const x of $(id).children) x.classList.t
 function fmtShutter(t) { return t >= 1 ? t + ' s' : '1/' + Math.round(1 / t); }
 
 function updateMeter() {
-  if (!lastRead) return;
-  const L = meterLuminance(lastRead.XYZ); const iso = data.calib.iso;
-  const c = camera(); const N = FSTOPS[st.fnumIdx] * c.bellows;
-  const t = N * N * 12.5 / (L * iso);
-  st.meterT = t;
+  if (!st.shot) return;
+  const L = st.shot.L, c = st.shot.cam;
+  const N = c.fnum * c.bellows;
+  st.meterT = N * N * 12.5 / (L * data.calib.iso);
   $('meterEV').textContent = `${L.toFixed(0)} cd/m² · EV ${(Math.log2(L * 100 / 12.5)).toFixed(1)} (ISO 100)`;
-  $('meterSays').textContent = `${fmtShutter(snapT(t))} at f/${FSTOPS[st.fnumIdx]}`;
+  $('meterSays').textContent = `${fmtShutter(snapT(st.meterT))} at f/${c.fnum}`;
   updateExpComp();
 }
 function snapT(t) { let best = 0; SHUTTERS.forEach((s, i) => { if (Math.abs(Math.log(s / t)) < Math.abs(Math.log(SHUTTERS[best] / t))) best = i; }); return SHUTTERS[best]; }
@@ -186,11 +343,10 @@ function updateExpComp() {
 
 // ---------------- Step 2: expose ----------------
 async function doExpose() {
-  if (!lastRead || tracer.spp > lastRead.spp) drawViewfinder();
-  const { Q } = lastRead; const c = camera();
+  const { Q } = st.shot.read; const c = st.shot.cam;
   $('doExpose').disabled = true; setBusy(true, 0, 'Absorbing photons, grain by grain…');
   const t0 = performance.now();
-  const r = await call('expose', { Q: Q.map((q) => Float32Array.from(q)), W, H, pxUm: PX_UM, shutter: SHUTTERS[st.shutterIdx], fnum: FSTOPS[st.fnumIdx], bellows: c.bellows, spread: st.spread, seed: (Math.random() * 1e9) | 0 }, 'exposed');
+  const r = await call('expose', { Q: Q.map((q) => Float32Array.from(q)), W, H, pxUm: PX_UM, shutter: SHUTTERS[st.shutterIdx], fnum: c.fnum, bellows: c.bellows, spread: st.spread, seed: (Math.random() * 1e9) | 0 }, 'exposed');
   setBusy(false); $('doExpose').disabled = false;
   st.images.latent = new ImageData(new Uint8ClampedArray(r.latent), W, H);
   delete st.images.negative; delete st.images.print;
@@ -220,15 +376,17 @@ async function doDevelop() {
   st.images.negative = new ImageData(new Uint8ClampedArray(r.neg), W, H); delete st.images.print;
   st.maxStep = 4; updateSteps(); $('viewtabs').hidden = false; setView('negative');
   // densitometry of the step wedge and grey patch
-  const pts = [...wedgePx(), grayPatchPx()];
+  const wp = wedgePx(st.shot.cam), gp = grayPatchPx(st.shot.cam);
+  const pts = [...(wp || []), ...(gp ? [gp] : []), [W >> 1, H >> 1, 6]];
   const s = await call('sample', { id: 'wedge', points: pts }, 'sampled');
-  st.wedge = s.out.slice(0, WEDGE.length); const g = s.out[WEDGE.length];
+  st.wedge = wp ? s.out.slice(0, WEDGE.length) : null;
+  const row = (label, o) => `<tr><td>${label}</td>${o.dye.map((v) => `<td>${v.toFixed(2)}</td>`).join('')}</tr>`;
+  let rows = row('centre of frame', s.out[s.out.length - 1]);
+  if (gp) rows += row('grey patch', s.out[wp ? WEDGE.length : 0]);
+  if (wp) rows += row('brightest wedge step', st.wedge[0]) + row('darkest wedge step', st.wedge[WEDGE.length - 1]);
   $('devReadout').hidden = false;
-  $('devReadout').innerHTML = `<table><tr><td>Status density</td><td>C</td><td>M</td><td>Y</td></tr>
-    <tr><td>grey patch</td>${g.dye.map((v) => `<td>${v.toFixed(2)}</td>`).join('')}</tr>
-    <tr><td>brightest wedge step</td>${st.wedge[0].dye.map((v) => `<td>${v.toFixed(2)}</td>`).join('')}</tr>
-    <tr><td>darkest wedge step</td>${st.wedge[WEDGE.length - 1].dye.map((v) => `<td>${v.toFixed(2)}</td>`).join('')}</tr></table>
-    <p class="note" style="margin:8px 0 0">Dye densities above the film base and mask. The Workshop plots the whole wedge against the datasheet curves.</p>`;
+  $('devReadout').innerHTML = `<table><tr><td>Dye density</td><td>C</td><td>M</td><td>Y</td></tr>${rows}</table>
+    <p class="note" style="margin:8px 0 0">Densities above the film base and mask. ${wp ? 'The Workshop plots the whole wedge against the datasheet curves.' : 'Frame the grey wedge on the table to measure a characteristic curve from your own negative.'}</p>`;
   $('toPrint').hidden = false;
   drawHD();
 }
@@ -237,12 +395,15 @@ async function doDevelop() {
 async function doPrint() {
   if (!st.images.negative) return;
   $('doPrint').disabled = true; setBusy(true, 0.5, 'Exposing paper…');
-  const ref = st.print.ref === 'gray' ? { kind: 'region', point: grayPatchPx() } : { kind: 'integral' };
+  const gp = grayPatchPx(st.shot.cam);
+  const ref = st.print.ref === 'gray' && gp ? { kind: 'region', point: gp } : { kind: 'integral' };
   const r = await call('print', { ref, exposureStops: st.print.exp, extraCC: { y: st.print.y, m: st.print.m, c: 0 } }, 'printed');
   setBusy(false); $('doPrint').disabled = false;
   st.images.print = new ImageData(new Uint8ClampedArray(r.img), W, H);
   $('packOut').textContent = `Y ${r.pack.y + st.print.y}  M ${r.pack.m + st.print.m}  C ${r.pack.c}`;
   st.maxStep = 5; updateSteps(); setView('print'); $('toLoupe').hidden = false;
+  if (st.print.ref === 'gray' && !gp) $('caption').textContent = 'The grey patch is not in this frame, so the printer balanced on the whole frame.';
+  addDarkroomToRoll();
 }
 
 // ---------------- Step 5: loupe ----------------
@@ -259,6 +420,7 @@ view.addEventListener('click', (e) => {
   const rect = view.getBoundingClientRect();
   doLoupe(Math.round((e.clientX - rect.left) / rect.width * W), Math.round((e.clientY - rect.top) / rect.height * H));
 });
+
 
 // ---------------- Workshop ----------------
 function slider(container, { key, label, min, max, step, value, fmt = (v) => v, log = false, onChange }) {
@@ -368,6 +530,7 @@ function drawSpec() {
   }
 }
 
+
 // ---------------- wiring ----------------
 function wire() {
   for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => {
@@ -375,18 +538,81 @@ function wire() {
     const ws = b.dataset.mode === 'workshop'; $('guided').hidden = ws; $('workshop').hidden = !ws;
     if (ws) { drawHD(); drawRecip(); drawSpec(); }
   });
-  for (const b of document.querySelectorAll('.steps button')) b.addEventListener('click', () => goStep(+b.dataset.step));
+  for (const b of document.querySelectorAll('.steps button')) b.addEventListener('click', () => { if (st.viewing !== null && +b.dataset.step === 1) closeViewer(); else goStep(+b.dataset.step); });
   for (const b of document.querySelectorAll('#viewtabs button')) b.addEventListener('click', () => setView(b.dataset.view));
 
+  // ---- step 1: walking and shooting
   seg('lightPreset', 'p', (p) => { st.light = p; st.sunElev = st.sunAz = st.turb = null; resetTrace(); buildWorkshop(); });
-  seg('stock', 's', async (s) => { st.stock = s; setBusy(true, 0.3, 'Loading emulsion…'); await loadStock(s); setBusy(false); resetTrace(); buildWorkshop(); drawHD(); drawSpec(); });
-  const fnum = $('fnum'), focus = $('focus'), yaw = $('yaw');
-  const upd1 = () => { $('fnumOut').textContent = 'f/' + FSTOPS[st.fnumIdx]; $('focusOut').textContent = st.focus.toFixed(2) + ' m'; $('yawOut').textContent = st.yaw + '°'; };
-  fnum.addEventListener('input', () => { st.fnumIdx = +fnum.value; upd1(); resetTrace(); });
-  focus.addEventListener('input', () => { st.focus = +focus.value; upd1(); resetTrace(); });
-  yaw.addEventListener('input', () => { st.yaw = +yaw.value; upd1(); resetTrace(); });
+  seg('stock', 's', async (s) => { st.stock = s; await loadStock(s); resetTrace(); buildWorkshop(); drawHD(); drawSpec(); updateLiveMeter(); });
+  seg('lens', 'f', (f) => { st.focal = +f; if (!st.focusLock) autofocus(); cameraChanged(); updateLiveMeter(); });
+  seg('procMode', 'm', (m) => {
+    st.mode = m;
+    $('procNote').textContent = m === 'lab' ? 'Each frame is exposed at the meter reading, developed in standard C-41 and printed, while you keep walking.' : 'The shutter takes you into the darkroom: you choose the exposure, the development and the print.';
+  });
+  const upd1 = () => { $('fnumOut').textContent = 'f/' + FSTOPS[st.fnumIdx]; $('compOut').textContent = (st.comp > 0 ? '+' : st.comp < 0 ? '−' : '') + Math.abs(st.comp).toFixed(1).replace('.0', '') + ' stops'; };
+  $('fnum').addEventListener('input', () => { st.fnumIdx = +$('fnum').value; upd1(); cameraChanged(); updateLiveMeter(); });
+  $('comp').addEventListener('input', () => { st.comp = Math.round(+$('comp').value * 3) / 3; upd1(); updateLiveMeter(); });
   upd1();
-  $('toExpose').addEventListener('click', () => { drawViewfinder(); updateMeter(); st.shutterIdx = SHUTTERS.indexOf(snapT(st.meterT)); $('shutter').value = st.shutterIdx; updateExpComp(); goStep(2); });
+  $('shoot').addEventListener('click', startCapture);
+  $('shutterBtn').addEventListener('click', (e) => { e.stopPropagation(); startCapture(); });
+  $('shutterBtn').addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  // look by dragging, tap to focus, joystick on touch screens
+  const vf = $('vf'), coarse = matchMedia('(pointer: coarse)').matches;
+  $('joy').hidden = !coarse;
+  if (coarse) $('vfhint').textContent = 'drag to look · joystick to walk · tap to focus';
+  vf.addEventListener('pointerdown', (e) => {
+    if (st.capturing) return;
+    vf.setPointerCapture(e.pointerId);
+    const jr = $('joy').getBoundingClientRect();
+    if (coarse && e.clientX >= jr.left && e.clientX <= jr.right && e.clientY >= jr.top && e.clientY <= jr.bottom) {
+      joy = { id: e.pointerId, cx: jr.left + jr.width / 2, cy: jr.top + jr.height / 2, R: jr.width / 2, x: 0, y: 0 }; moveJoy(e); return;
+    }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
+  });
+  function moveJoy(e) {
+    let dx = (e.clientX - joy.cx) / joy.R, dy = (e.clientY - joy.cy) / joy.R; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    joy.x = dx; joy.y = dy; $('joyKnob').style.transform = `translate(${dx * joy.R * 0.6}px, ${dy * joy.R * 0.6}px)`;
+  }
+  vf.addEventListener('pointermove', (e) => {
+    if (joy && e.pointerId === joy.id) { moveJoy(e); return; }
+    if (!drag || e.pointerId !== drag.id || st.capturing) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+    const rect = vf.getBoundingClientRect();
+    // degrees per screen pixel follow the lens' field of view, so the scene stays under your finger
+    const fov = 2 * Math.atan(0.018 / st.focal) * 180 / Math.PI;
+    st.yaw += dx * fov / rect.width; st.pitch = Math.max(-85, Math.min(85, st.pitch - dy * fov / rect.width));
+    if (drag.moved > 4) { if (st.focusLock) { st.focusLock = false; st.afUV = [0.5, 0.5]; } autofocus(); cameraChanged(); }
+  });
+  const end = (e) => {
+    if (joy && e.pointerId === joy.id) { joy = null; $('joyKnob').style.transform = ''; return; }
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.moved <= 4 && !st.capturing) { // tap: focus there
+      const rect = vf.getBoundingClientRect();
+      st.afUV = [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height]; st.focusLock = true; autofocus(); cameraChanged();
+    }
+    drag = null;
+  };
+  vf.addEventListener('pointerup', end); vf.addEventListener('pointercancel', end);
+  vf.addEventListener('wheel', (e) => { e.preventDefault(); const f = [0.028, 0.035, 0.05, 0.085]; let i = f.indexOf(st.focal); i = Math.max(0, Math.min(3, i + (e.deltaY > 0 ? -1 : 1))); if (f[i] !== st.focal) { st.focal = f[i]; setSegOn('lens', 'f', f[i]); if (!st.focusLock) autofocus(); cameraChanged(); updateLiveMeter(); } }, { passive: false });
+  addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
+    const k = e.key.toLowerCase();
+    if (st.step !== 1 || st.viewing !== null || !$('workshop').hidden) return;
+    if (['w', 'a', 's', 'd', 'q', 'e', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      keys.add(k); if (st.focusLock && k !== 'shift') { st.focusLock = false; st.afUV = [0.5, 0.5]; } e.preventDefault();
+    }
+    if (k === ' ' || k === 'enter') { e.preventDefault(); startCapture(); }
+  });
+  addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => keys.clear());
+
+  // ---- the roll
+  $('closeViewer').addEventListener('click', closeViewer);
+  $('viewerSave').addEventListener('click', () => { const e = st.roll.find((x) => x.n === st.viewing); if (!e) return; const a = document.createElement('a'); a.href = st.viewWhich === 'negative' ? e.neg : e.print; a.download = `goldinfinity-frame-${e.n}${st.viewWhich === 'negative' ? '-negative' : ''}.jpg`; a.click(); });
+  $('newRoll').addEventListener('click', () => { if (labCount) return; st.roll = []; if (st.viewing !== null) closeViewer(); renderRoll(); });
+
+  // ---- darkroom steps
   $('shutter').addEventListener('input', () => { st.shutterIdx = +$('shutter').value; updateExpComp(); });
   $('doExpose').addEventListener('click', () => doExpose().catch((e) => { setBusy(false); $('doExpose').disabled = false; showError(e.message); }));
   $('toDevelop').addEventListener('click', () => goStep(3));
@@ -427,14 +653,13 @@ function wire() {
 }
 
 async function main() {
-  view.hidden = false; $('gl').hidden = true;
   try {
     const [lutJ, paper] = await Promise.all([loadJSON('data/lut.json'), loadJSON('data/paper_portra_endura.json')]);
     data.lut = Float32Array.from(lutJ.data); data.lutCalibrated = data.lut; data.paperRaw = paper;
     await loadStock(st.stock);
     tracer = createTracer($('gl'), W, H);
   } catch (e) { showError(e.message); console.error(e); return; }
-  wire(); buildWorkshop(); resetTrace(); goStep(1); requestAnimationFrame(loop);
+  wire(); buildWorkshop(); autofocus(); resetTrace(); goStep(1); renderRoll(); requestAnimationFrame(loop);
   window.__gi = { st, data, tracer };
 }
 main();

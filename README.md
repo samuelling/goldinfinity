@@ -4,9 +4,16 @@ A photochemical camera in the browser. Spectral light from a path-traced scene f
 
 Live: https://linglab.org/goldinfinity/
 
+## Shooting
+
+Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystick to walk, Q/E to crouch and stand, tap to focus, scroll or the lens buttons for 28/35/50/85 mm). The viewfinder is the spectral path tracer running live. The shutter holds the camera still while light accumulates, then either:
+
+- **Lab (automatic):** exposes at the metered shutter speed (aperture priority, with exposure compensation), develops in standard C-41, prints balanced on the chart's grey patch (or the whole frame if the chart isn't in shot), and adds the frame to a 36-exposure roll while you keep walking; or
+- **Darkroom:** takes you through exposure, development, printing and the grain loupe step by step.
+
 ## Pipeline
 
-1. **Light** (`js/tracer.js`, `js/spectra.js`): WebGL2 spectral path tracer (hero-wavelength sampling, four wavelengths per path). The Sun is a 5778 K black body behind a Rayleigh + aerosol atmosphere; the sky is the scattered light. Absolute radiometric units throughout.
+1. **Light** (`js/tracer.js`, `js/spectra.js`, `js/scene.js`): WebGL2 spectral path tracer (hero-wavelength sampling, four wavelengths per path). The Sun is a 5778 K black body behind a Rayleigh + aerosol atmosphere; the sky is the scattered light. Absolute radiometric units throughout.
 2. **Exposure** (`js/emulsion.js`): camera equation → photons per µm² per colour record; irradiation and halation; per-pixel grain counts per sub-layer and size bin, with Poisson photon statistics.
 3. **Latent image** (`js/kinetics.js`): event-by-event Monte Carlo of Gurney–Mott nucleation and growth (hole trapping, recombination, unstable single atoms, dispersity). Reciprocity failure at both ends emerges from it. Tabulated as a LUT over mean absorbed photons and exposure time.
 4. **Development** (`js/develop.js`): reaction–diffusion of developer, bromide and DIR inhibitor, Arrhenius temperature dependence, agitation-controlled exchange with the bath, bromide drag; speck-size-dependent induction then silver growth; dye formation limited by coupler.
