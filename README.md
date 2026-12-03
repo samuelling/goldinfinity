@@ -11,6 +11,10 @@ Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystic
 - **Lab (automatic):** exposes at the metered shutter speed (aperture priority, with exposure compensation), develops in standard C-41, prints balanced on the chart's grey patch (or the whole frame if the chart isn't in shot), and adds the frame to a 36-exposure roll while you keep walking; or
 - **Darkroom:** takes you through exposure, development, printing and the grain loupe step by step.
 
+## Live camera
+
+The **Live camera** tab uses your phone or laptop camera (video only; the camera stops when you leave the tab). The viewfinder shows a grain-free preview of the film and print, from a 21³ table computed with the same emulsion, development and paper models. The shutter takes a centred 3:2 frame, which goes through the full grain-level simulation onto a 36-exposure roll.
+
 ## Your photo
 
 The **Your photo** tab puts a real JPEG/PNG through the same film. Each pixel's colour is rebuilt as a smooth spectrum (three smooth reflectance bands under a black-body light of chosen colour temperature, mixed to match the pixel's colour exactly for a standard observer, with the camera's white balance undone), which then exposes the emulsion through its real spectral sensitivities. The centre-weighted mean is metered to the film's mid-grey.

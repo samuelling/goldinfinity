@@ -15,6 +15,7 @@
   </div>
   <div class="modes" role="tablist">
     <button class="mode on" data-mode="guided" role="tab">Camera</button>
+    <button class="mode" data-mode="live" role="tab">Live camera</button>
     <button class="mode" data-mode="photo" role="tab">Your photo</button>
     <button class="mode" data-mode="workshop" role="tab">Workshop</button>
   </div>
@@ -135,6 +136,46 @@
         <div class="loupewrap"><canvas id="loupe" width="440" height="440"></canvas><div class="loupecap" id="loupeCap">Tap the picture.</div></div>
         <p class="note">After bleach and fix there is no silver left in a colour negative: the "grain" you see is overlapping clouds of dye, one around each developed crystal.</p>
       </div>
+    </section>
+  </div>
+</main>
+
+<main id="live" hidden>
+  <div class="layout">
+    <section class="stage">
+      <div class="frame" id="lframe">
+        <video id="lvideo" playsinline muted autoplay></video>
+        <canvas id="lpreview" width="540" height="360"></canvas>
+        <img id="lshot" alt="" hidden>
+        <button class="go startcam" id="lstart">Start the camera</button>
+        <button class="shutter" id="lshutter" aria-label="Take the picture" disabled></button>
+      </div>
+      <div class="viewer" id="lviewer" hidden><button class="ghost sm" id="lclose">Back to the camera</button><span id="lviewerInfo"></span><button class="ghost sm" id="lsave">Save</button></div>
+      <div class="viewtabs" id="lviewtabs"><span class="caption" id="lstatus"></span></div>
+      <div class="roll">
+        <div class="rollhead"><span id="lrollCount">Roll · no pictures yet</span><button class="ghost sm" id="lnewRoll" hidden>New roll</button></div>
+        <div class="strip" id="lstrip"></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Live camera</h2>
+      <p class="lede">Your phone or laptop camera, loaded with GoldInfinity film. The viewfinder previews the film's colour and tone (without grain). Each picture you take goes through the full simulation: photons into grains, latent image, C-41 and a print. Video only: the microphone is never used, and the camera turns off when you leave this tab.</p>
+      <div class="field"><label>Film</label>
+        <div class="seg" id="lstock"><button data-s="gold200">GI-200</button><button data-s="ultramax400" class="on">GI-400</button><button data-s="ultramax800">GI-800</button></div>
+        <small id="lstockNote"></small></div>
+      <div class="field"><label>Light in the scene</label>
+        <div class="seg" id="llight"><button data-t="5500" class="on">Daylight</button><button data-t="6800">Shade</button><button data-t="4300">Late sun</button><button data-t="3100">Tungsten</button></div></div>
+      <div class="field"><label for="lcomp">Exposure <output id="lcompOut"></output></label><input type="range" id="lcomp" min="-3" max="3" step="0.33" value="0"></div>
+      <div class="field"><label>Process</label>
+        <div class="seg" id="ldev"><button data-d="pull">Pull −1</button><button data-d="std" class="on">Standard</button><button data-d="push1">Push +1</button><button data-d="push2">Push +2</button><button data-d="bypass">Bleach bypass</button></div></div>
+      <div class="field"><label>Viewfinder</label>
+        <div class="seg" id="lpreviewMode"><button data-p="film" class="on">Film preview</button><button data-p="plain">Plain</button></div></div>
+      <div class="field"><label>Camera</label>
+        <div class="seg" id="lfacing"><button data-f="environment" class="on">Back</button><button data-f="user">Front</button></div>
+        <small id="lcam"></small></div>
+      <div class="field"><label>Detail</label>
+        <div class="seg" id="lres"><button data-r="768">768 px</button><button data-r="1152" class="on">1152 px</button><button data-r="1536">1536 px</button></div>
+        <small>Each frame takes roughly 20 to 60 seconds in the lab; keep shooting while it works.</small></div>
     </section>
   </div>
 </main>

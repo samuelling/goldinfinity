@@ -1,7 +1,7 @@
 // Darkroom worker: exposure of the emulsion, development, prints and the grain loupe.
 import * as S from './spectra.js';
 import * as K from './kinetics.js';
-import { exposeEmulsion, lightSpread, populations, NCAT } from './emulsion.js';
+import { exposeEmulsion, lightSpread, populations, expectedCoverage, NCAT } from './emulsion.js';
 import { createDevelop, devFrac } from './develop.js';
 import * as PR from './print.js';
 
@@ -85,6 +85,24 @@ onmessage = async (ev) => {
       const bal = PR.balancePrint(M, ref.dye, ref.agD);
       const img = PR.renderPrint(M, result.dye, result.ag, W, H, { logG: bal.logG, exposureStops: m.exposureStops || 0, extraCC: m.extraCC || { y: 0, m: 0, c: 0 }, bleach });
       post('printed', { img, W, H, pack: bal.pack }, [img.buffer]);
+    } else if (m.type === 'filmLUT') {
+      // A grain-free "what the film will do" table for a live viewfinder: for a grid of
+      // scene colours (linear RGB relative to a metered mid-grey), the expected grain
+      // populations, a uniform-patch C-41 development, and the print, balanced on grey.
+      const n = m.n, N = n * n * n, Mx = m.Mx, Hw = m.Hwhite, pops = populations(film);
+      const vals = Array.from({ length: n }, (_, i) => 0.18 * Math.pow(2, m.lo + (m.hi - m.lo) * i / (n - 1)));
+      const Sarr = new Float32Array((N + 1) * 3 * NCAT), tmp = new Float64Array(NCAT);
+      const fill = (idx, r, g, b) => { for (let k = 0; k < 3; k++) { const A = Math.max(1e-3, Hw * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b)); expectedCoverage(pops[k], A, 1 / 125, lut, tmp); for (let q = 0; q < NCAT; q++) Sarr[(idx * 3 + k) * NCAT + q] = tmp[q]; } };
+      let idx = 0;
+      for (let ib = 0; ib < n; ib++) for (let ig = 0; ig < n; ig++) for (let ir = 0; ir < n; ir++) fill(idx++, vals[ir], vals[ig], vals[ib]);
+      fill(N, 0.18, 0.18, 0.18); // the grey the printer balances on
+      const dv = createDevelop({ W: N + 1, H: 1, S: Sarr, pxUm: 1000, film, chem: m.chem, cell: 1, diffusion: false });
+      while (dv.t < dv.P.timeS - 1e-9) dv.step(Math.min(1, dv.P.timeS - dv.t));
+      const r = dv.render({});
+      const g = N * 3; const bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
+      const img = PR.renderPrint(M, r.dye, r.ag, N + 1, 1, { logG: bal.logG, bleach: m.bleach !== false });
+      const out = new Uint8Array(N * 3); for (let i = 0; i < N; i++) { out[i * 3] = img[i * 4]; out[i * 3 + 1] = img[i * 4 + 1]; out[i * 3 + 2] = img[i * 4 + 2]; }
+      post('filmLUT', { lut: out, n, lo: m.lo, hi: m.hi }, [out.buffer]);
     } else if (m.type === 'sample') { // densitometry at given pixel regions
       const out = m.points.map(([x, y, r]) => {
         x = Math.min(W - 1 - r, Math.max(r, x)); y = Math.min(H - 1 - r, Math.max(r, y));
