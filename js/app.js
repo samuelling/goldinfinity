@@ -14,8 +14,9 @@ const LIGHTS = {
   overcast: { elev: 40, az: 30, overcast: 1, turb: 1, label: 'Overcast' },
 };
 const STOCKS = {
-  ultramax400: { calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json', note: 'ISO 400, calibrated to Kodak UltraMax 400 datasheet curves.' },
-  gold200: { calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json', note: 'ISO 200, calibrated to Kodak Gold 200 datasheet curves.' },
+  gold200: { calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json', note: 'Gold 200, ISO 200: calibrated to Kodak Gold 200 datasheet curves (E-7022).' },
+  ultramax400: { calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json', note: 'Gold 400 line, ISO 400: Kodak "GC", sold today as UltraMax 400; calibrated to its datasheet curves (E-7023).' },
+  ultramax800: { calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json', note: 'Gold 800 line, ISO 800: Kodak Ultra Max 800 (E-7024, 2007); curves taken from the datasheet\'s vector graphics.' },
 };
 const DEV_PRESETS = { pull: { temp: 37.8, time: 150 }, std: { temp: 37.8, time: 195 }, push1: { temp: 37.8, time: 255 }, push2: { temp: 37.8, time: 330 } };
 const ROLL_LEN = 36;
@@ -114,7 +115,7 @@ function moveStep(dt) {
 }
 function loop(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-  if (tracer && st.step === 1 && st.viewing === null) {
+  if (tracer && st.step === 1 && st.viewing === null && !$('guided').hidden) {
     if (moveStep(dt)) { if (!st.focusLock) autofocus(); cameraChanged(); }
     const moving = now - lastMove < 120;
     if (st.capturing || tracer.spp < 512) tracer.render(moving ? 1 : 4);
@@ -535,8 +536,9 @@ function drawSpec() {
 function wire() {
   for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => {
     for (const x of document.querySelectorAll('.mode')) x.classList.toggle('on', x === b);
-    const ws = b.dataset.mode === 'workshop'; $('guided').hidden = ws; $('workshop').hidden = !ws;
-    if (ws) { drawHD(); drawRecip(); drawSpec(); }
+    const md = b.dataset.mode; $('guided').hidden = md !== 'guided'; $('workshop').hidden = md !== 'workshop'; $('photo').hidden = md !== 'photo';
+    if (md === 'workshop') { drawHD(); drawRecip(); drawSpec(); }
+    if (md === 'photo' && !window.__photoLoaded) { window.__photoLoaded = true; import('./photo.js').then((m) => m.initPhoto({ STOCKS, DEV_PRESETS, lut: data.lutCalibrated, paper: data.paperRaw, spread: st.spread, chemX: st.chemX })).catch((e) => showError(e.message)); }
   });
   for (const b of document.querySelectorAll('.steps button')) b.addEventListener('click', () => { if (st.viewing !== null && +b.dataset.step === 1) closeViewer(); else goStep(+b.dataset.step); });
   for (const b of document.querySelectorAll('#viewtabs button')) b.addEventListener('click', () => setView(b.dataset.view));
@@ -598,7 +600,7 @@ function wire() {
   addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('input, textarea, select')) return;
     const k = e.key.toLowerCase();
-    if (st.step !== 1 || st.viewing !== null || !$('workshop').hidden) return;
+    if (st.step !== 1 || st.viewing !== null || $('guided').hidden) return;
     if (['w', 'a', 's', 'd', 'q', 'e', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       keys.add(k); if (st.focusLock && k !== 'shift') { st.focusLock = false; st.afUV = [0.5, 0.5]; } e.preventDefault();
     }

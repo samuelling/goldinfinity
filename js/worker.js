@@ -54,7 +54,7 @@ onmessage = async (ev) => {
       W = m.W; H = m.H; pxUm = m.pxUm; T = m.shutter;
       const tau = 0.9, Neff = m.fnum * m.bellows;
       const fac = Math.PI / (4 * Neff * Neff) * tau * T * 1e-9 / (S.H_PLANCK * S.C_LIGHT) * 1e-12;
-      const A0 = m.Q.map((q) => Float32Array.from(q, (v) => v * fac));
+      const A0 = m.A ? m.A : m.Q.map((q) => Float32Array.from(q, (v) => v * fac));
       A = lightSpread(A0, W, H, pxUm, m.spread);
       S_ = exposeEmulsion({ A, W, H, pxUm, T, film, lut, seed: m.seed || 1, onProgress: (p) => post('progress', { what: 'expose', p }) });
       dev = null; result = null;

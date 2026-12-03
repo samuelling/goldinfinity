@@ -3,7 +3,7 @@
 // the sensitivity (photon absorption x size), size spread and silver coverage of the fast,
 // medium and slow sub-layers, and the dye yield/coupler capacity, so that a simulated
 // step wedge developed in standard C-41 reproduces the published D–log H curves.
-// Usage: node tools/calibrate.mjs [ultramax400|gold200]
+// Usage: node tools/calibrate.mjs [ultramax400|gold200|ultramax800]
 import fs from 'fs';
 import * as S from '../js/spectra.js';
 import * as K from '../js/kinetics.js';
@@ -14,6 +14,7 @@ const stock = process.argv[2] || 'ultramax400';
 const cfg = {
   ultramax400: { file: 'film_ultramax400.json', iso: 400, areas: [1.15, 0.45, 0.17], label: 'GI-400' },
   gold200: { file: 'film_gold200.json', iso: 200, areas: [0.8, 0.32, 0.13], label: 'GI-200' },
+  ultramax800: { file: 'film_ultramax800.json', iso: 800, areas: [1.7, 0.65, 0.24], label: 'GI-800' },
 }[stock];
 const root = new URL('..', import.meta.url).pathname;
 const prof = S.prepareProfile(JSON.parse(fs.readFileSync(root + 'data/' + cfg.file)));

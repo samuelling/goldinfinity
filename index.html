@@ -14,7 +14,8 @@
     <p class="tag">Photons, silver and dye: chemical photography simulated from the physics up</p>
   </div>
   <div class="modes" role="tablist">
-    <button class="mode on" data-mode="guided" role="tab">Guided</button>
+    <button class="mode on" data-mode="guided" role="tab">Camera</button>
+    <button class="mode" data-mode="photo" role="tab">Your photo</button>
     <button class="mode" data-mode="workshop" role="tab">Workshop</button>
   </div>
 </header>
@@ -67,7 +68,7 @@
             <button data-p="noon" class="on">Noon sun</button><button data-p="afternoon">Afternoon</button><button data-p="golden">Golden hour</button><button data-p="overcast">Overcast</button>
           </div></div>
         <div class="field"><label>Film</label>
-          <div class="seg" id="stock"><button data-s="ultramax400" class="on">GI-400</button><button data-s="gold200">GI-200</button></div>
+          <div class="seg" id="stock"><button data-s="gold200">GI-200</button><button data-s="ultramax400" class="on">GI-400</button><button data-s="ultramax800">GI-800</button></div>
           <small id="stockNote"></small></div>
         <div class="field"><label>Lens</label>
           <div class="seg" id="lens"><button data-f="0.028">28 mm</button><button data-f="0.035">35 mm</button><button data-f="0.05" class="on">50 mm</button><button data-f="0.085">85 mm</button></div></div>
@@ -133,6 +134,54 @@
           <div class="seg" id="loupeView"><button data-l="dye" class="on">Dye clouds (finished)</button><button data-l="silver">Silver, one layer (before bleach)</button></div></div>
         <div class="loupewrap"><canvas id="loupe" width="440" height="440"></canvas><div class="loupecap" id="loupeCap">Tap the picture.</div></div>
         <p class="note">After bleach and fix there is no silver left in a colour negative: the "grain" you see is overlapping clouds of dye, one around each developed crystal.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<main id="photo" hidden>
+  <div class="layout">
+    <section class="stage">
+      <div class="frame free" id="pframe">
+        <canvas id="pview" width="768" height="512"></canvas>
+        <div class="drop" id="pdrop"><div><b>Drop a photo here</b><br>or choose one on the right</div></div>
+        <div class="busy" id="pbusy" hidden><div class="bar"><i id="pbusyBar"></i></div><span id="pbusyText"></span></div>
+      </div>
+      <div class="caption" id="pcaption"></div>
+      <div class="viewtabs" id="pviewtabs" hidden>
+        <button data-pv="print" class="on">Print</button>
+        <button data-pv="negative">Negative</button>
+        <button data-pv="original">Original</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Your photo, on film</h2>
+      <p class="lede">A digital photo records three numbers per pixel. GoldInfinity turns each pixel back into a smooth light spectrum, then lets that light expose the simulated emulsion: grains, latent image, C-41 and a print, the same as in the camera.</p>
+      <div class="field"><label>1 · Photo</label>
+        <input type="file" id="pfile" accept="image/*">
+        <small id="pinfo">JPEG or PNG. iPhone HEIC opens in Safari; elsewhere export a JPEG.</small></div>
+      <div class="field"><label>2 · Film</label>
+        <div class="seg" id="pstock"><button data-s="gold200">GI-200</button><button data-s="ultramax400" class="on">GI-400</button><button data-s="ultramax800">GI-800</button></div>
+        <small id="pstockNote"></small></div>
+      <div class="field"><label>Light in the scene</label>
+        <div class="seg" id="plight"><button data-t="5500" class="on">Daylight</button><button data-t="6800">Shade</button><button data-t="4300">Late sun</button><button data-t="3100">Tungsten</button></div>
+        <small>Your camera balanced the colour of the light away; film does not. Daylight film under tungsten turns orange.</small></div>
+      <div class="field"><label for="pcomp">Exposure <output id="pcompOut"></output></label><input type="range" id="pcomp" min="-3" max="3" step="0.33" value="0"></div>
+      <div class="field"><label>3 · Process</label>
+        <div class="seg" id="pdev"><button data-d="pull">Pull −1</button><button data-d="std" class="on">Standard</button><button data-d="push1">Push +1</button><button data-d="push2">Push +2</button><button data-d="bypass">Bleach bypass</button></div></div>
+      <div class="field"><label>Detail</label>
+        <div class="seg" id="pres"><button data-r="768">768 px</button><button data-r="1152" class="on">1152 px</button><button data-r="1536">1536 px</button></div>
+        <small>Larger takes longer: every grain is simulated.</small></div>
+      <button class="go" id="pgo" disabled>Expose, develop and print</button>
+      <div id="pprint" hidden>
+        <div class="field"><label>4 · Print balance</label>
+          <div class="seg" id="pref"><button data-r="integral" class="on">Whole frame</button><button data-r="tap">Tap something grey</button></div></div>
+        <div class="field"><label for="ppexp">Print exposure <output id="ppexpOut"></output></label><input type="range" id="ppexp" min="-1.5" max="1.5" step="0.1" value="0"></div>
+        <div class="field"><label for="pccY">Yellow <output id="pccYOut"></output></label><input type="range" id="pccY" min="-40" max="40" step="5" value="0"></div>
+        <div class="field"><label for="pccM">Magenta <output id="pccMOut"></output></label><input type="range" id="pccM" min="-40" max="40" step="5" value="0"></div>
+        <div class="row"><button class="ghost" id="psave">Save print</button><button class="ghost" id="psaveNeg">Save negative</button></div>
+        <div class="field"><label>Loupe</label><small>Tap the picture to look at 110 µm of the negative.</small></div>
+        <div class="loupewrap"><canvas id="ploupe" width="440" height="440"></canvas><div class="loupecap" id="ploupeCap"></div></div>
       </div>
     </section>
   </div>

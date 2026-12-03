@@ -115,3 +115,11 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 .viewer { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; color: var(--muted); font-family: var(--mono); }
 .viewer #viewerInfo { flex: 1; }
 .ghost.sm { margin: 0; padding: 5px 10px; font-size: 13px; }
+
+/* your photo */
+.frame.free { aspect-ratio: auto; min-height: 220px; display: grid; place-items: center; }
+.frame.free canvas#pview { position: static; width: 100%; height: auto; }
+.drop { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); border: 1.5px dashed #4a4130; border-radius: 4px; font-size: 14px; }
+.drop.over { border-color: var(--gold); color: var(--ink); }
+input[type=file] { color: var(--muted); font: inherit; font-size: 13px; max-width: 100%; }
+#ploupe { width: 100%; aspect-ratio: 1; background: #0b0a09; border-radius: 50%; display: block; box-shadow: 0 0 0 6px #2a2620, 0 0 0 7px #4a4130; }

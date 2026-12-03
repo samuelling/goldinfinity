@@ -11,6 +11,18 @@ Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystic
 - **Lab (automatic):** exposes at the metered shutter speed (aperture priority, with exposure compensation), develops in standard C-41, prints balanced on the chart's grey patch (or the whole frame if the chart isn't in shot), and adds the frame to a 36-exposure roll while you keep walking; or
 - **Darkroom:** takes you through exposure, development, printing and the grain loupe step by step.
 
+## Your photo
+
+The **Your photo** tab puts a real JPEG/PNG through the same film. Each pixel's colour is rebuilt as a smooth spectrum (three smooth reflectance bands under a black-body light of chosen colour temperature, mixed to match the pixel's colour exactly for a standard observer, with the camera's white balance undone), which then exposes the emulsion through its real spectral sensitivities. The centre-weighted mean is metered to the film's mid-grey.
+
+## Films
+
+| | Stock | Data |
+|---|---|---|
+| GI-200 | Kodak Gold 200 | spektrafilm profile of E-7022 |
+| GI-400 | Kodak "GC": Gold 400 line, sold today as UltraMax 400 | spektrafilm profile of E-7023 |
+| GI-800 | Kodak Ultra Max 800, the 800-speed Gold line | curves extracted from the vector graphics of E-7024 (2007) by `tools/build_ultramax800.py`; dye spectra from the UltraMax 400 profile (they reproduce E-7024's midscale-neutral density to 0.012 RMS) |
+
 ## Pipeline
 
 1. **Light** (`js/tracer.js`, `js/spectra.js`, `js/scene.js`): WebGL2 spectral path tracer (hero-wavelength sampling, four wavelengths per path). The Sun is a 5778 K black body behind a Rayleigh + aerosol atmosphere; the sky is the scattered light. Absolute radiometric units throughout.
@@ -20,7 +32,7 @@ Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystic
 5. **Print** (`js/print.js`): spectral enlarger (3200 K lamp, dichroic filters) through the negative onto paper; paper dyes viewed under D50.
 6. **Calibration** (`tools/calibrate.mjs`): fits grain sensitivity, size spread and silver coverage of fast/medium/slow sub-layers so a simulated step wedge developed in standard C-41 reproduces published characteristic curves.
 
-Run `node tools/calibrate.mjs ultramax400` (or `gold200`) to refit; `REBUILD=1` also rebuilds the kinetics LUT.
+Run `node tools/calibrate.mjs ultramax400` (or `gold200`, `ultramax800`) to refit; `REBUILD=1` also rebuilds the kinetics LUT.
 
 ## Data
 
