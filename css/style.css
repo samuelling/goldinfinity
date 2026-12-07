@@ -133,3 +133,9 @@ input[type=file] { color: var(--muted); font: inherit; font-size: 13px; max-widt
 .frame.free canvas#fcanvas { position: static; width: 100%; height: auto; touch-action: none; }
 #fthumbs { gap: 6px; margin-top: 6px; } #fthumbs .on { border-color: var(--gold); color: var(--ink); }
 .modes { flex-wrap: wrap; }
+.split { position: absolute; top: 0; bottom: 0; width: 0; pointer-events: none; }
+.split i { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: rgba(255,255,255,.9); box-shadow: 0 0 6px rgba(0,0,0,.6); }
+.split b { position: absolute; top: 50%; left: -16px; width: 32px; height: 32px; margin-top: -16px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 1px 6px rgba(0,0,0,.5); }
+.split b::before { content: '‹ ›'; position: absolute; inset: 0; display: grid; place-items: center; color: #222; font: 700 14px system-ui; }
+.split span { position: absolute; top: 10px; font: 12px var(--mono); color: #fff; background: rgba(0,0,0,.55); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.split .l { right: 12px; } .split .r { left: 12px; }

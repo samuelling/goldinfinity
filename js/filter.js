@@ -5,7 +5,7 @@
 
 const $ = (id) => document.getElementById(id);
 let gl = null, progs = {}, data = null, files = [], cur = -1;
-const st = { stock: 'ultramax400', exp: 0, grain: 1, halation: true, strength: 1, seed: Math.random() * 1000, showOrig: false };
+const st = { stock: 'ultramax400', exp: 0, grain: 1, halation: true, strength: 1, seed: Math.random() * 1000, showOrig: false, split: 0.5 };
 let srcTex = null, lutTexs = {}, haloTex = [null, null], haloFb = [null, null], W = 0, H = 0, HW = 0, HH = 0;
 
 const VS = `#version 300 es
@@ -24,7 +24,7 @@ precision highp float; in vec2 uv; uniform sampler2D src; uniform vec2 dir; unif
 void main(){ vec3 s=vec3(0); float w=0.; for(int i=-24;i<=24;i++){ float x=float(i); float k=exp(-0.5*x*x/(sigma*sigma)); s+=k*texture(src, uv+dir*x*sigma/8.).rgb; w+=k; } o=vec4(s/w,1.); }`;
 const FS_MAIN = `#version 300 es
 precision highp float; precision highp sampler3D; in vec2 uv; out vec4 o; ${DEC}
-uniform sampler2D src, halo; uniform sampler3D lut; uniform float expo, strength, grainAmt, grainScale, seed, haloOn, lutN, showOrig;
+uniform sampler2D src, halo; uniform sampler3D lut; uniform float expo, strength, grainAmt, grainScale, seed, haloOn, lutN, showOrig, split;
 uniform vec2 res; uniform vec3 hal; uniform float sigT[36]; // 12 logE x 3 records
 float h(vec3 p){ p = fract(p*vec3(443.897,441.423,437.195)); p += dot(p, p.yzx+19.19); return fract((p.x+p.y)*p.z); }
 float gn(vec2 c, float ch){ return (h(vec3(c,ch+seed))+h(vec3(c+17.3,ch+seed*1.7))+h(vec3(c-9.1,ch+seed*2.3))-1.5)*2.0; } // ~N(0,1)
@@ -34,7 +34,7 @@ float sig(int k, float le){ float x = clamp((le+2.5)/0.5, 0., 10.999); int i=int
 void main(){
   vec2 t = vec2(uv.x, 1.-uv.y);
   vec3 c0 = texture(src, t).rgb;
-  if(showOrig>0.5){ o = vec4(c0,1.); return; }
+  if(showOrig>0.5 || uv.x < split){ o = vec4(c0,1.); return; }
   vec3 l = dec3(c0)*expo;
   if(haloOn>0.5) l += hal*texture(halo, uv).rgb;
   if(grainAmt>0.){
@@ -96,7 +96,7 @@ function render() {
     // the size of a dye cloud (~9 µm), below which the noise is spatially smooth
     const cellUm = Math.max(pxUm, 9), scale = cellUm / pxUm;
     gl.uniform1f(U(p, 'grainAmt'), st.grain * data.pxRefUm / cellUm); gl.uniform1f(U(p, 'grainScale'), scale);
-    gl.uniform1f(U(p, 'seed'), st.seed); gl.uniform2f(U(p, 'res'), W, H); gl.uniform1f(U(p, 'showOrig'), st.showOrig ? 1 : 0);
+    gl.uniform1f(U(p, 'seed'), st.seed); gl.uniform2f(U(p, 'res'), W, H); gl.uniform1f(U(p, 'showOrig'), st.showOrig ? 1 : 0); gl.uniform1f(U(p, 'split'), st.split);
     gl.uniform1fv(U(p, 'sigT'), s.grain.sigLogE.flat());
   });
 }
@@ -120,7 +120,7 @@ async function openFile(i) {
     if (!haloFb[k]) haloFb[k] = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, haloFb[k]); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, haloTex[k], 0);
   }
-  $('fdrop').hidden = true; $('fsave').disabled = false;
+  $('fdrop').hidden = true; $('fsave').disabled = false; placeSplit();
   $('finfo').textContent = `${f.name} · ${bmp.width} × ${bmp.height}${sc < 1 ? ` (filtered at ${W} × ${H})` : ''}`;
   renderThumbs(); render();
 }
@@ -129,9 +129,16 @@ function renderThumbs() {
   files.forEach((f, i) => { const b = document.createElement('button'); b.className = 'ghost sm' + (i === cur ? ' on' : ''); b.textContent = (i + 1) + ' · ' + f.name.slice(0, 18); b.onclick = () => openFile(i); s.appendChild(b); });
 }
 function save() {
-  if (cur < 0) return; render();
+  if (cur < 0) return;
+  const keep = st.split; st.split = 0; render(); // always save the whole filtered picture
   const base = files[cur].name.replace(/\.[^.]+$/, ''), name = `${base} GoldInfinity ${data.stocks[st.stock].name.replace(' ', '')}.jpg`;
   $('fcanvas').toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); }, 'image/jpeg', 0.95);
+  st.split = keep; render();
+}
+function placeSplit() {
+  const el = $('fsplit'); el.hidden = cur < 0 || st.split <= 0 || st.split >= 1;
+  el.style.left = (100 * st.split) + '%';
+  $('fsplitR').textContent = data ? data.stocks[st.stock].name : '';
 }
 function seg(id, attr, fn) { $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of $(id).children) x.classList.toggle('on', x === b); fn(b.dataset[attr]); }); }
 
@@ -149,7 +156,7 @@ export async function initFilter() {
   fr.addEventListener('dragover', (e) => { e.preventDefault(); $('fdrop').classList.add('over'); });
   fr.addEventListener('dragleave', () => $('fdrop').classList.remove('over'));
   fr.addEventListener('drop', (e) => { e.preventDefault(); $('fdrop').classList.remove('over'); files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/')); if (files.length) openFile(0); });
-  seg('fstock', 's', (s) => { st.stock = s; render(); });
+  seg('fstock', 's', (s) => { st.stock = s; placeSplit(); render(); });
   seg('fgrain', 'g', (g) => { st.grain = +g; render(); });
   seg('fhal', 'h', (h) => { st.halation = h === '1'; render(); });
   const upd = () => { $('fexpOut').textContent = (st.exp > 0 ? '+' : st.exp < 0 ? '−' : '') + Math.abs(st.exp).toFixed(1) + ' stops'; $('fstrOut').textContent = Math.round(st.strength * 100) + ' %'; };
@@ -158,7 +165,11 @@ export async function initFilter() {
   upd();
   $('fsave').addEventListener('click', save);
   $('fnewgrain').addEventListener('click', () => { st.seed = Math.random() * 1000; render(); });
-  const cv = $('fcanvas');
-  const hold = (on) => { st.showOrig = on; render(); $('fcaption').textContent = on ? 'Original' : 'Filtered · hold the picture to compare with the original'; };
-  cv.addEventListener('pointerdown', () => hold(true)); cv.addEventListener('pointerup', () => hold(false)); cv.addEventListener('pointerleave', () => { if (st.showOrig) hold(false); });
+  // swipe across the picture: original on the left of the divider, film on the right
+  const cv = $('fcanvas'); let dragging = false;
+  const moveTo = (e) => { const r = cv.getBoundingClientRect(); st.split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); for (const b of $('fview').children) b.classList.toggle('on', b.dataset.v === 'split'); placeSplit(); render(); };
+  cv.addEventListener('pointerdown', (e) => { if (cur < 0) return; dragging = true; cv.setPointerCapture(e.pointerId); moveTo(e); });
+  cv.addEventListener('pointermove', (e) => { if (dragging) moveTo(e); });
+  const end = () => { dragging = false; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  seg('fview', 'v', (v) => { st.split = v === 'split' ? 0.5 : v === 'orig' ? 1 : 0; placeSplit(); render(); });
 }

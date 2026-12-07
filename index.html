@@ -235,14 +235,17 @@
       <div class="frame free" id="fframe">
         <canvas id="fcanvas" width="768" height="512"></canvas>
         <div class="drop" id="fdrop"><div><b>Drop photos here</b><br>or choose them on the right</div></div>
+        <div class="split" id="fsplit" hidden><i></i><b></b><span class="l">Original</span><span class="r" id="fsplitR">Gold 400</span></div>
       </div>
-      <div class="caption" id="fcaption">Filtered · hold the picture to compare with the original</div>
+      <div class="caption" id="fcaption">Drag across the picture: original on the left, film on the right</div>
       <div class="viewtabs" id="fthumbs" hidden></div>
     </section>
     <section class="panel">
       <h2>Film filter</h2>
       <p class="lede">The same physics, made instant. For every colour, GoldInfinity ran the full chain (light spectrum, the film's sensitivities, its grain populations, standard C-41, a print on colour paper) and stored the result as a colour table. Grain and halation come from the grain-level simulation. Runs on your GPU at full resolution.</p>
       <div class="field"><label>1 · Photos</label><input type="file" id="ffile" accept="image/*" multiple><small id="finfo">JPEG, PNG or HEIC (Safari). Filtered up to 8192 px.</small></div>
+      <div class="field"><label>View</label>
+        <div class="seg" id="fview"><button data-v="split" class="on">Before | after</button><button data-v="film">Film</button><button data-v="orig">Original</button></div></div>
       <div class="field"><label>2 · Film</label>
         <div class="seg" id="fstock"><button data-s="gold200">Gold 200</button><button data-s="ultramax400" class="on">Gold 400</button><button data-s="ultramax800">Gold 800</button></div></div>
       <div class="field"><label for="fexp">Exposure <output id="fexpOut"></output></label><input type="range" id="fexp" min="-2" max="2" step="0.1" value="0"><small>The photo's mid-grey lands on the film's box-speed exposure. Overexposing negative film opens the shadows.</small></div>
