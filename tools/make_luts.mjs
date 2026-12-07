@@ -1,0 +1,87 @@
+// Bake the physical film model into fast filters.
+// For each stock: a 33³ 3D LUT (sRGB in → print sRGB out) made by sending every grid colour
+// through the same chain as the full simulation (smooth-spectrum uplift → emulsion grain
+// populations → standard C-41 on a uniform patch → spectral print on colour paper,
+// balanced on mid-grey), minus grain and halation; and a grain table measured from the
+// full grain-level simulation (density noise turned into log-exposure noise).
+// Writes luts/*.cube (for Photoshop, DaVinci, Final Cut, Affinity, LUT-capable phone apps)
+// and data/filters.json for the in-browser filter.
+// Usage: node tools/make_luts.mjs
+import fs from 'fs';
+import * as S from '../js/spectra.js';
+import { uplift } from '../js/photo.js';
+import { populations, expectedCoverage, exposeEmulsion, NCAT } from '../js/emulsion.js';
+import { createDevelop } from '../js/develop.js';
+import * as PR from '../js/print.js';
+
+const root = new URL('..', import.meta.url).pathname;
+const read = (f) => JSON.parse(fs.readFileSync(root + f));
+const lut = Float32Array.from(read('data/lut.json').data);
+const paper = S.prepareProfile(read('data/paper_portra_endura.json'));
+const STOCKS = [
+  { key: 'gold200', name: 'Gold 200', calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json' },
+  { key: 'ultramax400', name: 'Gold 400', calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json' },
+  { key: 'ultramax800', name: 'Gold 800', calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json' },
+];
+const N = 33, T = 5500, PX_REF = 36000 / 768;
+fs.mkdirSync(root + 'luts', { recursive: true });
+const out = { size: N, pxRefUm: PX_REF, stocks: {} };
+
+for (const s of STOCKS) {
+  const film = read(s.calib), prof = S.prepareProfile(read(s.prof));
+  const M = PR.prepPrintModel(prof, paper), pops = populations(film);
+  const Mx = uplift(prof, T), Hmid = S.midgrayH(film.iso);
+  const lin = (v) => S.srgbDecode(v);
+  const cells = N * N * N + 1, Sarr = new Float32Array(cells * 3 * NCAT), tmp = new Float64Array(NCAT);
+  const fill = (idx, r, g, b) => { // r,g,b linear; 0.18 -> box-speed mid-grey
+    for (let k = 0; k < 3; k++) {
+      const A = Math.max(1e-3, Hmid / 0.18 * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b));
+      expectedCoverage(pops[k], A, 1 / 125, lut, tmp);
+      for (let q = 0; q < NCAT; q++) Sarr[(idx * 3 + k) * NCAT + q] = tmp[q];
+    }
+  };
+  let idx = 0; // .cube order: red fastest, then green, then blue
+  for (let ib = 0; ib < N; ib++) for (let ig = 0; ig < N; ig++) for (let ir = 0; ir < N; ir++) fill(idx++, lin(ir / (N - 1)), lin(ig / (N - 1)), lin(ib / (N - 1)));
+  fill(idx, 0.18, 0.18, 0.18);
+  const dv = createDevelop({ W: cells, H: 1, S: Sarr, pxUm: 1000, film, cell: 1, diffusion: false });
+  while (dv.t < dv.P.timeS - 1e-9) dv.step(Math.min(1, dv.P.timeS - dv.t));
+  const r = dv.render({});
+  const g = (cells - 1) * 3, bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
+  const img = PR.renderPrint(M, r.dye, r.ag, cells, 1, { logG: bal.logG, float: true });
+  let cube = `TITLE "GoldInfinity ${s.name}"\n# Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
+  const bytes = new Uint8Array(N * N * N * 4);
+  for (let i = 0; i < N * N * N; i++) {
+    cube += `${img[i * 4].toFixed(6)} ${img[i * 4 + 1].toFixed(6)} ${img[i * 4 + 2].toFixed(6)}\n`;
+    for (let c = 0; c < 3; c++) bytes[i * 4 + c] = Math.round(255 * Math.min(1, Math.max(0, img[i * 4 + c])));
+    bytes[i * 4 + 3] = 255;
+  }
+  fs.writeFileSync(root + `luts/GoldInfinity_${s.name.replace(' ', '')}.cube`, cube);
+  const grey = (v) => { const i = Math.round(v * (N - 1)); const o = ((i * N + i) * N + i) * 4; return [img[o], img[o + 1], img[o + 2]].map((x) => +(255 * x).toFixed(0)); };
+
+  // ---- grain: simulate uniform patches grain by grain, measure density noise per record
+  const LE = [-2.5, -2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2, 2.5, 3];
+  const PW = 48, PH = 48, sig = [], mean = [];
+  for (const le of LE) {
+    const A = film.midA.map((m) => Float32Array.from({ length: PW * PH }, () => m * Math.pow(10, le)));
+    const Sg = exposeEmulsion({ A, W: PW, H: PH, pxUm: PX_REF, T: 1 / 125, film, lut, seed: 7 + Math.round(le * 10) });
+    const d2 = createDevelop({ W: PW, H: PH, S: Sg, pxUm: PX_REF, film, cell: 2 });
+    while (d2.t < d2.P.timeS - 1e-9) d2.step(1);
+    const rr = d2.render({});
+    const m = [0, 0, 0], v = [0, 0, 0];
+    for (let i = 0; i < PW * PH; i++) for (let k = 0; k < 3; k++) m[k] += rr.dye[i * 3 + k];
+    for (let k = 0; k < 3; k++) m[k] /= PW * PH;
+    for (let i = 0; i < PW * PH; i++) for (let k = 0; k < 3; k++) v[k] += (rr.dye[i * 3 + k] - m[k]) ** 2;
+    mean.push(m); sig.push(v.map((x) => Math.sqrt(x / (PW * PH))));
+  }
+  // σ in log10 exposure = σ_D / (dD/dlogE); capped where the curve is flat (toe)
+  const sigLogE = LE.map((_, i) => [0, 1, 2].map((k) => {
+    const a = Math.max(0, i - 1), b = Math.min(LE.length - 1, i + 1);
+    const slope = Math.max(0.12, (mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));
+    return +(sig[i][k] / slope).toFixed(4);
+  }));
+  out.stocks[s.key] = { name: s.name, iso: film.iso, lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: [0.045, 0.012, 0.003] };
+  console.log(s.name, 'grey ramp', [0, 0.25, 0.5, 0.75, 1].map((v) => grey(v).join(',')).join(' | '));
+  console.log('  grain σD at mid-grey', sig[5].map((x) => x.toFixed(4)).join(' '), ' σlogE', sigLogE[5].join(' '));
+}
+fs.writeFileSync(root + 'data/filters.json', JSON.stringify(out));
+console.log('wrote luts/*.cube and data/filters.json');

@@ -40,6 +40,7 @@ function xyzFromSpectrum(M, trans, illum, norm) {
 }
 function toSRGB8(xyz, out, o, gain = 1) {
   const rgb = S.xyzToLinSRGB(S.d50toD65(xyz));
+  if (out instanceof Float32Array) { out[o] = S.srgbEncode(rgb[0] * gain); out[o + 1] = S.srgbEncode(rgb[1] * gain); out[o + 2] = S.srgbEncode(rgb[2] * gain); out[o + 3] = 1; return; }
   out[o] = Math.round(255 * S.srgbEncode(rgb[0] * gain)); out[o + 1] = Math.round(255 * S.srgbEncode(rgb[1] * gain)); out[o + 2] = Math.round(255 * S.srgbEncode(rgb[2] * gain)); out[o + 3] = 255;
 }
 
@@ -113,8 +114,8 @@ export function balancePrint(M, refDye, refAgD = 0) {
   return { logG, pack };
 }
 
-export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = 0.55 }) {
-  const img = new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
+export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = 0.55, float = false }) {
+  const img = float ? new Float32Array(W * H * 4) : new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
   const filt = filterDensity(M.lam, extraCC);
   const T = new Float64Array(NB);
   const off = exposureStops * Math.log10(2);

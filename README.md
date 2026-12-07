@@ -11,6 +11,10 @@ Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystic
 - **Lab (automatic):** exposes at the metered shutter speed (aperture priority, with exposure compensation), develops in standard C-41, prints balanced on the chart's grey patch (or the whole frame if the chart isn't in shot), and adds the frame to a 36-exposure roll while you keep walking; or
 - **Darkroom:** takes you through exposure, development, printing and the grain loupe step by step.
 
+## Filter
+
+The **Filter** tab applies Gold 200 / 400 / 800 to any photo instantly on the GPU, at up to 8192 px. `tools/make_luts.mjs` bakes the physical chain (smooth-spectrum uplift → emulsion → standard C-41 → spectral print, balanced on grey) into a 33³ colour table per stock, and measures grain from the grain-level simulation as noise in log exposure; the filter adds that grain (scaled to the photo's resolution as a 35 mm frame) and halation before the table. The tables are also in `luts/` as .cube files for other apps (colour and tone only).
+
 ## Live camera
 
 The **Live camera** tab uses your phone or laptop camera (video only; the camera stops when you leave the tab). The viewfinder shows a grain-free preview of the film and print, from a 21³ table computed with the same emulsion, development and paper models. The shutter takes a centred 3:2 frame, which goes through the full grain-level simulation onto a 36-exposure roll.

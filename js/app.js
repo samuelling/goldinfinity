@@ -536,7 +536,8 @@ function drawSpec() {
 function wire() {
   for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => {
     for (const x of document.querySelectorAll('.mode')) x.classList.toggle('on', x === b);
-    const md = b.dataset.mode; $('guided').hidden = md !== 'guided'; $('workshop').hidden = md !== 'workshop'; $('photo').hidden = md !== 'photo'; $('live').hidden = md !== 'live';
+    const md = b.dataset.mode; $('guided').hidden = md !== 'guided'; $('workshop').hidden = md !== 'workshop'; $('photo').hidden = md !== 'photo'; $('live').hidden = md !== 'live'; $('filter').hidden = md !== 'filter';
+    if (md === 'filter' && !window.__filterMod) { window.__filterMod = import('./filter.js').then((m) => m.initFilter()).catch((e) => showError(e.message)); }
     const liveCfg = { STOCKS, DEV_PRESETS, lut: data.lutCalibrated, paper: data.paperRaw, spread: st.spread, chemX: st.chemX };
     if (md === 'live' && !window.__liveMod) { window.__liveMod = import('./live.js').then((m) => { m.initLive(liveCfg); return m; }).catch((e) => showError(e.message)); }
     if (window.__liveMod) window.__liveMod.then((m) => m && m.liveShown(md === 'live'));

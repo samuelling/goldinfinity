@@ -17,6 +17,7 @@
     <button class="mode on" data-mode="guided" role="tab">Camera</button>
     <button class="mode" data-mode="live" role="tab">Live camera</button>
     <button class="mode" data-mode="photo" role="tab">Your photo</button>
+    <button class="mode" data-mode="filter" role="tab">Filter</button>
     <button class="mode" data-mode="workshop" role="tab">Workshop</button>
   </div>
 </header>
@@ -224,6 +225,37 @@
         <div class="field"><label>Loupe</label><small>Tap the picture to look at 110 µm of the negative.</small></div>
         <div class="loupewrap"><canvas id="ploupe" width="440" height="440"></canvas><div class="loupecap" id="ploupeCap"></div></div>
       </div>
+    </section>
+  </div>
+</main>
+
+<main id="filter" hidden>
+  <div class="layout">
+    <section class="stage">
+      <div class="frame free" id="fframe">
+        <canvas id="fcanvas" width="768" height="512"></canvas>
+        <div class="drop" id="fdrop"><div><b>Drop photos here</b><br>or choose them on the right</div></div>
+      </div>
+      <div class="caption" id="fcaption">Filtered · hold the picture to compare with the original</div>
+      <div class="viewtabs" id="fthumbs" hidden></div>
+    </section>
+    <section class="panel">
+      <h2>Film filter</h2>
+      <p class="lede">The same physics, made instant. For every colour, GoldInfinity ran the full chain (light spectrum, the film's sensitivities, its grain populations, standard C-41, a print on colour paper) and stored the result as a colour table. Grain and halation come from the grain-level simulation. Runs on your GPU at full resolution.</p>
+      <div class="field"><label>1 · Photos</label><input type="file" id="ffile" accept="image/*" multiple><small id="finfo">JPEG, PNG or HEIC (Safari). Filtered up to 8192 px.</small></div>
+      <div class="field"><label>2 · Film</label>
+        <div class="seg" id="fstock"><button data-s="gold200">Gold 200</button><button data-s="ultramax400" class="on">Gold 400</button><button data-s="ultramax800">Gold 800</button></div></div>
+      <div class="field"><label for="fexp">Exposure <output id="fexpOut"></output></label><input type="range" id="fexp" min="-2" max="2" step="0.1" value="0"><small>The photo's mid-grey lands on the film's box-speed exposure. Overexposing negative film opens the shadows.</small></div>
+      <div class="field"><label>Grain</label>
+        <div class="seg" id="fgrain"><button data-g="0">Off</button><button data-g="1" class="on">As shot</button><button data-g="2">Heavy</button></div>
+        <small>Scaled to your photo's resolution as if it were a 35 mm frame.</small></div>
+      <div class="field"><label>Halation</label>
+        <div class="seg" id="fhal"><button data-h="1" class="on">On</button><button data-h="0">Off</button></div></div>
+      <div class="field"><label for="fstr">Strength <output id="fstrOut"></output></label><input type="range" id="fstr" min="0" max="1" step="0.05" value="1"></div>
+      <div class="row"><button class="go" id="fsave" disabled>Save JPEG</button><button class="ghost" id="fnewgrain">New grain</button></div>
+      <div class="field"><label>For other apps</label>
+        <small>3D LUTs (.cube) for Photoshop (Color Lookup), Lightroom (as a profile via Photoshop), DaVinci Resolve, Final Cut, Premiere, Affinity and LUT-capable phone camera apps. Colour and tone only; no grain or halation.
+        <br><a href="luts/GoldInfinity_Gold200.cube" download>Gold 200</a> · <a href="luts/GoldInfinity_Gold400.cube" download>Gold 400</a> · <a href="luts/GoldInfinity_Gold800.cube" download>Gold 800</a></small></div>
     </section>
   </div>
 </main>
