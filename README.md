@@ -30,6 +30,10 @@ The **Your photo** tab puts a real JPEG/PNG through the same film. Each pixel's 
 | GI-200 | Kodak Gold 200 | spektrafilm profile of E-7022 |
 | GI-400 | Kodak "GC": Gold 400 line, sold today as UltraMax 400 | spektrafilm profile of E-7023 |
 | GI-800 | Kodak Ultra Max 800, the 800-speed Gold line | curves extracted from the vector graphics of E-7024 (2007) by `tools/build_ultramax800.py`; dye spectra from the UltraMax 400 profile (they reproduce E-7024's midscale-neutral density to 0.012 RMS) |
+| HL-145 | homage: the example film of US 5,763,145 (H. G. Ling, Eastman Kodak, 1998) | `tools/build_homages.mjs`: each sub-layer's grain size, silver laydown and coupler-to-silver ratio from the patent's Example 1; spectral data and per-grain efficiency from GI-400. Comes out near ISO 410, warmer, with lighter shadows |
+| HL-IIE | homage: GI-400 with the interimage effect of US 5,286,613 (W. J. Begley & H. G. Ling, Eastman Kodak, 1994) | `tools/build_homages.mjs`: DIR release and cross-layer inhibition raised until the green record's interimage ratio rises by the patent's Table VI factor (wash-out DIR chemistry of US 5,272,043); neutral contrast held. More saturated colour |
+
+The two homages are available in the Filter tab and as .cube LUTs.
 
 ## Pipeline
 

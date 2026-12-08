@@ -14,14 +14,14 @@ const DEC = `float dec(float x){ return x<=0.04045? x/12.92 : pow((x+0.055)/1.05
 vec3 dec3(vec3 c){ return vec3(dec(c.r),dec(c.g),dec(c.b)); }
 float enc(float x){ x=clamp(x,0.,1.); return x<=0.0031308? 12.92*x : 1.055*pow(x,1./2.4)-0.055; }
 vec3 enc3(vec3 c){ return vec3(enc(c.r),enc(c.g),enc(c.b)); }`;
-// halation source: linear light, with clipped highlights assumed brighter than recorded
+// halation source (blurred below with σ = 250 µm, taps out to ±3σ): linear light, with clipped highlights assumed brighter than recorded
 const FS_DOWN = `#version 300 es
 precision highp float; in vec2 uv; uniform sampler2D src; uniform float expo; out vec4 o; ${DEC}
 void main(){ vec3 l = dec3(texture(src, vec2(uv.x,1.-uv.y)).rgb)*expo; float m=max(l.r,max(l.g,l.b));
   l *= 1.0 + 7.0*smoothstep(0.82,1.0,m); o = vec4(l,1.); }`;
 const FS_BLUR = `#version 300 es
 precision highp float; in vec2 uv; uniform sampler2D src; uniform vec2 dir; uniform float sigma; out vec4 o;
-void main(){ vec3 s=vec3(0); float w=0.; for(int i=-24;i<=24;i++){ float x=float(i); float k=exp(-0.5*x*x/(sigma*sigma)); s+=k*texture(src, uv+dir*x*sigma/8.).rgb; w+=k; } o=vec4(s/w,1.); }`;
+void main(){ vec3 s=vec3(0); float w=0.; for(int i=-24;i<=24;i++){ float x=float(i); float k=exp(-0.5*x*x/64.); s+=k*texture(src, uv+dir*x*sigma/8.).rgb; w+=k; } o=vec4(s/w,1.); }`;
 const FS_MAIN = `#version 300 es
 precision highp float; precision highp sampler3D; in vec2 uv; out vec4 o; ${DEC}
 uniform sampler2D src, halo; uniform sampler3D lut; uniform float expo, strength, grainAmt, grainScale, seed, haloOn, lutN, showOrig, split;

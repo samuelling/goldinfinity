@@ -22,6 +22,8 @@ const STOCKS = [
   { key: 'gold200', name: 'Gold 200', calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json' },
   { key: 'ultramax400', name: 'Gold 400', calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json' },
   { key: 'ultramax800', name: 'Gold 800', calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json' },
+  { key: 'hl145', name: 'HL-145', calib: 'data/calib_hl145.json', prof: 'data/film_ultramax400.json' },
+  { key: 'hliie', name: 'HL-IIE', calib: 'data/calib_hliie.json', prof: 'data/film_ultramax400.json' },
 ];
 const N = 33, T = 5500, PX_REF = 36000 / 768;
 fs.mkdirSync(root + 'luts', { recursive: true });
@@ -43,7 +45,7 @@ for (const s of STOCKS) {
   let idx = 0; // .cube order: red fastest, then green, then blue
   for (let ib = 0; ib < N; ib++) for (let ig = 0; ig < N; ig++) for (let ir = 0; ir < N; ir++) fill(idx++, lin(ir / (N - 1)), lin(ig / (N - 1)), lin(ib / (N - 1)));
   fill(idx, 0.18, 0.18, 0.18);
-  const dv = createDevelop({ W: cells, H: 1, S: Sarr, pxUm: 1000, film, cell: 1, diffusion: false });
+  const dv = createDevelop({ W: cells, H: 1, S: Sarr, pxUm: 1000, film, cell: 1, diffusion: false, chem: film.chem || {} });
   while (dv.t < dv.P.timeS - 1e-9) dv.step(Math.min(1, dv.P.timeS - dv.t));
   const r = dv.render({});
   const g = (cells - 1) * 3, bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
@@ -55,7 +57,7 @@ for (const s of STOCKS) {
     for (let c = 0; c < 3; c++) bytes[i * 4 + c] = Math.round(255 * Math.min(1, Math.max(0, img[i * 4 + c])));
     bytes[i * 4 + 3] = 255;
   }
-  fs.writeFileSync(root + `luts/GoldInfinity_${s.name.replace(' ', '')}.cube`, cube);
+  fs.writeFileSync(root + `luts/GoldInfinity_${s.name.replace(' ', '').replace('-', '')}.cube`, cube);
   const grey = (v) => { const i = Math.round(v * (N - 1)); const o = ((i * N + i) * N + i) * 4; return [img[o], img[o + 1], img[o + 2]].map((x) => +(255 * x).toFixed(0)); };
 
   // ---- grain: simulate uniform patches grain by grain, measure density noise per record
@@ -64,7 +66,7 @@ for (const s of STOCKS) {
   for (const le of LE) {
     const A = film.midA.map((m) => Float32Array.from({ length: PW * PH }, () => m * Math.pow(10, le)));
     const Sg = exposeEmulsion({ A, W: PW, H: PH, pxUm: PX_REF, T: 1 / 125, film, lut, seed: 7 + Math.round(le * 10) });
-    const d2 = createDevelop({ W: PW, H: PH, S: Sg, pxUm: PX_REF, film, cell: 2 });
+    const d2 = createDevelop({ W: PW, H: PH, S: Sg, pxUm: PX_REF, film, cell: 2, chem: film.chem || {} });
     while (d2.t < d2.P.timeS - 1e-9) d2.step(1);
     const rr = d2.render({});
     const m = [0, 0, 0], v = [0, 0, 0];
@@ -79,7 +81,7 @@ for (const s of STOCKS) {
     const slope = Math.max(0.12, (mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));
     return +(sig[i][k] / slope).toFixed(4);
   }));
-  out.stocks[s.key] = { name: s.name, iso: film.iso, lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: [0.045, 0.012, 0.003] };
+  out.stocks[s.key] = { name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: [0.045, 0.012, 0.003] };
   console.log(s.name, 'grey ramp', [0, 0.25, 0.5, 0.75, 1].map((v) => grey(v).join(',')).join(' | '));
   console.log('  grain σD at mid-grey', sig[5].map((x) => x.toFixed(4)).join(' '), ' σlogE', sigLogE[5].join(' '));
 }
