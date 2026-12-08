@@ -1,7 +1,7 @@
 // Darkroom worker: exposure of the emulsion, development, prints and the grain loupe.
 import * as S from './spectra.js';
 import * as K from './kinetics.js';
-import { exposeEmulsion, lightSpread, populations, expectedCoverage, NCAT } from './emulsion.js';
+import { exposeEmulsion, lightSpread, populations, expectedCoverage, NCAT, NSUB, NS } from './emulsion.js';
 import { createDevelop, devFrac } from './develop.js';
 import * as PR from './print.js';
 
@@ -22,8 +22,9 @@ function latentMap() { // fraction of grain area carrying a latent image, per re
   const img = new Uint8ClampedArray(W * H * 4);
   for (let p = 0; p < W * H; p++) {
     for (let k = 0; k < 3; k++) {
-      const o = (p * 3 + k) * NCAT; const tot = S_[o] + S_[o + 1] + S_[o + 2] + S_[o + 3];
-      img[p * 4 + k] = Math.round(255 * Math.pow(S_[o] / Math.max(1e-9, tot), 0.6));
+      const o = (p * 3 + k) * NS; let lat = 0, tot = 0;
+      for (let q = 0; q < NS; q++) { tot += S_[o + q]; if (q % NCAT === 0) lat += S_[o + q]; }
+      img[p * 4 + k] = Math.round(255 * Math.pow(lat / Math.max(1e-9, tot), 0.6));
     }
     img[p * 4 + 3] = 255;
   }
@@ -73,7 +74,7 @@ onmessage = async (ev) => {
           const r = dev.render({});
           // during development the film is still full of silver and milky halide: show silver density
           const sub = subsample(r.dye, 3, half), subAg = subsample(r.ag, 3, half);
-          const img = PR.renderNegative(M, sub.out, subAg.out, sub.w, sub.h, { bleach: false, silverDensity: 0.55 });
+          const img = PR.renderNegative(M, sub.out, subAg.out, sub.w, sub.h, { bleach: false });
           post('devFrame', { t: dev.t, total, img, w: sub.w, h: sub.h }, [img.buffer]);
         }
       }
@@ -91,8 +92,8 @@ onmessage = async (ev) => {
       // populations, a uniform-patch C-41 development, and the print, balanced on grey.
       const n = m.n, N = n * n * n, Mx = m.Mx, Hw = m.Hwhite, pops = populations(film);
       const vals = Array.from({ length: n }, (_, i) => 0.18 * Math.pow(2, m.lo + (m.hi - m.lo) * i / (n - 1)));
-      const Sarr = new Float32Array((N + 1) * 3 * NCAT), tmp = new Float64Array(NCAT);
-      const fill = (idx, r, g, b) => { for (let k = 0; k < 3; k++) { const A = Math.max(1e-3, Hw * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b)); expectedCoverage(pops[k], A, 1 / 125, lut, tmp); for (let q = 0; q < NCAT; q++) Sarr[(idx * 3 + k) * NCAT + q] = tmp[q]; } };
+      const Sarr = new Float32Array((N + 1) * 3 * NS), tmp = new Float64Array(NS);
+      const fill = (idx, r, g, b) => { for (let k = 0; k < 3; k++) { const A = Math.max(1e-3, Hw * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b)); expectedCoverage(pops[k], A, 1 / 125, lut, tmp); for (let q = 0; q < NS; q++) Sarr[(idx * 3 + k) * NS + q] = tmp[q]; } };
       let idx = 0;
       for (let ib = 0; ib < n; ib++) for (let ig = 0; ig < n; ig++) for (let ir = 0; ir < n; ir++) fill(idx++, vals[ir], vals[ig], vals[ib]);
       fill(N, 0.18, 0.18, 0.18); // the grey the printer balances on
@@ -124,12 +125,12 @@ function refDye(ref) {
   if (ref && ref.kind === 'region') {
     const [x, y, r] = ref.point; const acc = [0, 0, 0], ag = [0, 0, 0]; let n = 0;
     for (let yy = Math.max(0, y - r); yy <= Math.min(H - 1, y + r); yy++) for (let xx = Math.max(0, x - r); xx <= Math.min(W - 1, x + r); xx++) { const p = yy * W + xx; for (let k = 0; k < 3; k++) { acc[k] += result.dye[p * 3 + k]; ag[k] += result.ag[p * 3 + k]; } n++; }
-    return { dye: acc.map((v) => v / n), agD: bleach ? 0 : 0.55 * (ag[0] + ag[1] + ag[2]) / n };
+    return { dye: acc.map((v) => v / n), agD: bleach ? 0 : PR.SILVER_DENSITY * (ag[0] + ag[1] + ag[2]) / n };
   }
   // integrate to grey: average density of the whole frame (as a minilab does)
   const acc = [0, 0, 0]; let agS = 0;
   for (let p = 0; p < W * H; p++) { for (let k = 0; k < 3; k++) acc[k] += result.dye[p * 3 + k]; agS += result.ag[p * 3] + result.ag[p * 3 + 1] + result.ag[p * 3 + 2]; }
-  return { dye: acc.map((v) => v / (W * H)), agD: bleach ? 0 : 0.55 * agS / (W * H) };
+  return { dye: acc.map((v) => v / (W * H)), agD: bleach ? 0 : PR.SILVER_DENSITY * agS / (W * H) };
 }
 
 // ---------- Loupe: the negative at the scale of single grains ----------
@@ -147,7 +148,8 @@ function loupe(cx, cy, view) {
   const P = dev.P; const Tk = P.tempC + 273.15, T0 = 37.8 + 273.15;
   const fogScale = Math.exp(-P.EaFogExtra / 8.314 * (1 / Tk - 1 / T0));
   const taus = [P.tau[0], P.tau[1], P.tau[2], P.tau[3] / fogScale];
-  const dens = [new Float32Array(N * N), new Float32Array(N * N), new Float32Array(N * N)];
+  const perSub = (v) => (Array.isArray(v) ? v : [v, v, v]), dyeY = film.dyeYield.map(perSub), dyeCap = film.dyeCap.map(perSub);
+  const dens = Array.from({ length: 3 * NSUB }, () => new Float32Array(N * N)); // silver's worth of dye, per record and sub-layer
   const silver = new Float32Array(N * N), halide = new Float32Array(N * N);
   const p = [0, 0, 0];
   const x0um = cx * pxUm - sizeUm / 2, y0um = cy * pxUm - sizeUm / 2;
@@ -160,7 +162,7 @@ function loupe(cx, cy, view) {
       const ux = x0um + rand() * sizeUm, uy = y0um + rand() * sizeUm;
       const px = ux / pxUm - 0.5, py = uy / pxUm - 0.5;
       const Aloc = bilin(A[k], px, py);
-      K.lutLookup(lut, pop.eta * b.area * Aloc, T, p);
+      K.lutLookup(lut, b.eta * b.area * Aloc, T, p);
       const u = rand(); const q = u < p[0] ? 0 : u < p[0] + p[1] ? 1 : u < p[0] + p[1] + p[2] ? 2 : 3;
       const th = bilin(fields.theta, (px + 0.5) / cell - 0.5, (py + 0.5) / cell - 0.5, 3, k, CW, CH);
       const f = devFrac(th, taus[q], P.growth);
@@ -172,8 +174,8 @@ function loupe(cx, cy, view) {
         splat(f > 0.05 ? silver : halide, N, gx, gy, rr, f > 0.05 ? 0.55 : 0.05, true, rand); // each developed grain: a tangle of silver filaments, density ~0.5
       } else {
         const sig = Math.max(0.6, rG * 1.1 / umPx);
-        const amount = film.dyeYield[k] * b.area * (pop.yf ?? 1) * f / (umPx * umPx);
-        if (amount > 0) splat(dens[k], N, gx, gy, sig, amount / (2 * Math.PI * sig * sig), false, rand);
+        const amount = dyeY[k][pop.rank] * b.area * pop.thick * f / (umPx * umPx);
+        if (amount > 0) splat(dens[k * NSUB + pop.rank], N, gx, gy, sig, amount / (2 * Math.PI * sig * sig), false, rand);
       }
     }
   }
@@ -188,7 +190,7 @@ function loupe(cx, cy, view) {
   } else {
     const Dl = new Float64Array(69), Tt = new Float64Array(69), d = [0, 0, 0];
     for (let i = 0; i < N * N; i++) {
-      for (let k = 0; k < 3; k++) d[k] = film.dyeCap[k] * (1 - Math.exp(-dens[k][i] / film.dyeCap[k]));
+      for (let k = 0; k < 3; k++) { d[k] = 0; for (let r = 0; r < NSUB; r++) d[k] += dyeCap[k][r] * (1 - Math.exp(-dens[k * NSUB + r][i] / dyeCap[k][r])); } // each sub-layer's coupler limits its dye
       PR.negDensity(M, d, 0, Dl);
       let X = 0, Y = 0, Z = 0;
       for (let j = 0; j < 69; j++) { Tt[j] = Math.pow(10, -Dl[j]); const e = M.d50[j] * Tt[j]; X += e * M.cmf[j][0]; Y += e * M.cmf[j][1]; Z += e * M.cmf[j][2]; }

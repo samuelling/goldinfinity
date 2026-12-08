@@ -3,7 +3,12 @@
 // Developer diffuses through the swollen gelatin and the still boundary layer of solution
 // on the film; agitation exchanges that layer with the fresh bath. Where grains develop,
 // developer is used up and bromide is released (both slow further development), and the
-// oxidised developer couples with the colour coupler of that layer to make dye. Some of the
+// oxidised developer couples with the colour coupler of that layer to make dye. Each sub-layer
+// has only so much coupler: where much silver develops the coupler runs out and the dye stops
+// short of what the silver could have made (D = cap · (1 − e^(−yield · silver / cap))). Fast
+// layers are coated coupler-starved on purpose: a big grain standing alone in the shadows makes
+// its full cloud of dye, but in the mid-tones the layer's dye is set by the coupler, not by which
+// grains happened to develop, and the grain of the picture stays fine. Some of the
 // couplers are DIR couplers: they release an inhibitor that diffuses to neighbouring areas
 // and other layers (sharpness and inter-image colour effects).
 //
@@ -15,7 +20,7 @@
 // Chemistry lives on a grid of cells (cell x cell pixels); grains are evaluated per pixel
 // with θ interpolated between cells.
 
-import { NCAT } from './emulsion.js';
+import { NCAT, NSUB, NS } from './emulsion.js';
 
 export const DEFAULT_CHEM = {
   tempC: 37.8, timeS: 195, agitation: 'rotary', dilution: 1,
@@ -23,7 +28,7 @@ export const DEFAULT_CHEM = {
   tau: [22, 170, 950, 26000], // induction (s of θ): latent, 1 short, 2 short, unexposed (fog)
   growth: 1 / 55,             // silver growth rate once started (per s of θ)
   diffM2s: 5.5e-10,            // diffusion in gelatin + boundary layer
-  alphaD: 0.30, alphaB: 1.0, B0: 2.2,
+  alphaD: 0.20, alphaB: 0.65, B0: 2.2, // developer used and bromide released per unit of silver developed
   dirRelease: 0.35, I0: 1.0, inhDecay: 0.012, wSelf: 0.55, wCross: 0.45,
   dragPxPerS: 0.6,
 };
@@ -51,21 +56,25 @@ export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffus
   const kT = Math.exp(-P.Ea / 8.314 * (1 / T - 1 / T0)) * P.dilution;
   const fogScale = Math.exp(-P.EaFogExtra / 8.314 * (1 / T - 1 / T0));
   const taus = [P.tau[0], P.tau[1], P.tau[2], P.tau[3] / fogScale];
-  const dyeY = film.dyeYield, dyeCap = film.dyeCap;
+  // dye per unit of developed silver while coupler lasts, and the most dye the coupler allows:
+  // [record][sub-layer] (a single number per record stands for all three sub-layers)
+  const perSub = (v) => (Array.isArray(v) ? v : [v, v, v]);
+  const dyeY = film.dyeYield.map(perSub), dyeCap = film.dyeCap.map(perSub);
+  const dyeOf = (k, r, a) => dyeCap[k][r] * (1 - Math.exp(-dyeY[k][r] * a / dyeCap[k][r]));
   // tabulate devFrac(θ) per grain class for speed
   const TH_STEP = 0.25, TH_N = 16000;
   const frTab = taus.map((tau) => Float32Array.from({ length: TH_N + 1 }, (_, i) => devFrac(i * TH_STEP, tau, P.growth)));
   const fr = (q, th) => { const x = th / TH_STEP; if (x >= TH_N) return frTab[q][TH_N]; const i = x | 0, f = x - i; const tb = frTab[q]; return tb[i] + (tb[i + 1] - tb[i]) * f; };
 
   // aggregate grain coverage per cell (mean over its pixels)
-  const Sc = new Float32Array(NC * 3 * NCAT);
+  const Sc = new Float32Array(NC * 3 * NS);
   const cnt = new Float32Array(NC);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = ((y / cell) | 0) * CW + ((x / cell) | 0); cnt[c]++;
-    const po = (y * W + x) * 3 * NCAT, co = c * 3 * NCAT;
-    for (let q = 0; q < 3 * NCAT; q++) Sc[co + q] += S[po + q];
+    const po = (y * W + x) * 3 * NS, co = c * 3 * NS;
+    for (let q = 0; q < 3 * NS; q++) Sc[co + q] += S[po + q];
   }
-  for (let c = 0; c < NC; c++) for (let q = 0; q < 3 * NCAT; q++) Sc[c * 3 * NCAT + q] /= cnt[c];
+  for (let c = 0; c < NC; c++) for (let q = 0; q < 3 * NS; q++) Sc[c * 3 * NS + q] /= cnt[c];
 
   const dev = new Float32Array(NC).fill(1), br = new Float32Array(NC), inh = new Float32Array(NC * 3);
   const theta = new Float32Array(NC * 3), agC = new Float32Array(NC * 3), dyeC = new Float32Array(NC * 3);
@@ -93,13 +102,16 @@ export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffus
       for (let k = 0; k < 3; k++) {
         const cross = inh[c * 3] + inh[c * 3 + 1] + inh[c * 3 + 2] - inh[c * 3 + k];
         const g = 1 / (1 + br[c] / P.B0 + (P.wSelf * inh[c * 3 + k] + P.wCross * 0.5 * cross) / P.I0);
-        const r = kT * Math.max(0, dev[c]) * g;
-        const th0 = theta[c * 3 + k], th1 = th0 + r * dt;
+        const rate = kT * Math.max(0, dev[c]) * g;
+        const th1 = theta[c * 3 + k] + rate * dt;
         theta[c * 3 + k] = th1;
-        let dAg = 0; const so = (c * 3 + k) * NCAT;
-        for (let q = 0; q < NCAT; q++) { const s = Sc[so + q]; if (s > 0) dAg += s * (fr(q, th1) - fr(q, th0)); }
-        const ag0 = agC[c * 3 + k], ag1 = ag0 + dAg; agC[c * 3 + k] = ag1;
-        const d0 = dyeC[c * 3 + k], d1 = dyeCap[k] * (1 - Math.exp(-dyeY[k] * ag1 / dyeCap[k]));
+        const so = (c * 3 + k) * NS; let ag1 = 0, d1 = 0;
+        for (let r = 0; r < NSUB; r++) { // silver and dye of each sub-layer at the new chemical time
+          let a = 0; for (let q = 0; q < NCAT; q++) { const s = Sc[so + r * NCAT + q]; if (s > 0) a += s * fr(q, th1); }
+          ag1 += a; d1 += dyeOf(k, r, a);
+        }
+        const dAg = ag1 - agC[c * 3 + k]; agC[c * 3 + k] = ag1;
+        const d0 = dyeC[c * 3 + k];
         dyeC[c * 3 + k] = d1;
         inh[c * 3 + k] += P.dirRelease * (d1 - d0) - (P.inhDecay + 0.3 * kex) * inh[c * 3 + k] * dt;
         agRate += dAg;
@@ -134,10 +146,13 @@ export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffus
         const i = y * W + x;
         for (let k = 0; k < 3; k++) {
           const th = (theta[(y0 * CW + x0) * 3 + k] * (1 - wx) + theta[(y0 * CW + x1) * 3 + k] * wx) * (1 - wy) + (theta[(y1 * CW + x0) * 3 + k] * (1 - wx) + theta[(y1 * CW + x1) * 3 + k] * wx) * wy;
-          const so = (i * 3 + k) * NCAT; let a = 0;
-          for (let q = 0; q < NCAT; q++) { const s = S[so + q]; if (s > 0) a += s * fr(q, th); }
-          ag[i * 3 + k] = a;
-          dye[i * 3 + k] = dyeCap[k] * (1 - Math.exp(-dyeY[k] * a / dyeCap[k]));
+          const so = (i * 3 + k) * NS; let at = 0, d = 0;
+          for (let r = 0; r < NSUB; r++) {
+            let a = 0; for (let q = 0; q < NCAT; q++) { const s = S[so + r * NCAT + q]; if (s > 0) a += s * fr(q, th); }
+            at += a; d += dyeOf(k, r, a);
+          }
+          ag[i * 3 + k] = at;
+          dye[i * 3 + k] = d;
         }
       }
     }

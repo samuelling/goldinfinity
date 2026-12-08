@@ -1,35 +1,45 @@
 // The emulsion: three colour records (R, G, B order, as in the datasheets), each with a fast,
 // a medium and a slow sub-layer of silver halide grains with a log-normal size spread.
 // exposeEmulsion() turns the per-layer photon fluence field into grain populations:
-// for every pixel and record, the grain area (µm² per µm² of film) whose largest silver
-// speck is a full latent image, one atom short, two atoms short, or unexposed.
+// for every pixel, record and sub-layer, the grain area (µm² per µm² of film) whose largest
+// silver speck is a full latent image, one atom short, two atoms short, or unexposed.
+// Sub-layers are kept apart because each has its own coupler to make dye with (develop.js).
 // Counts are drawn per pixel, so shot noise of photons and the finite number of grains
 // produce the grain of the negative.
 
-import { lutLookup, rng, gauss } from './kinetics.js';
+import { lutLookup, rng, gauss, poisson } from './kinetics.js';
 
 // Gauss–Hermite nodes (probabilists') for a 5-bin log-normal size distribution
 const GH_X = [-2.856970, -1.355626, 0, 1.355626, 2.856970];
 const GH_W = [0.011257, 0.222076, 0.533333, 0.222076, 0.011257];
 export const NCAT = 4; // latent, one short, two short, unexposed/other
+export const NSUB = 3; // sub-layers of a record: fast, medium, slow
+export const NS = NSUB * NCAT; // numbers per pixel and record: [sub-layer][class]
 
 export function populations(film) {
-  // film.pops[k][j] = { area, sigma, eta, coverage }
-  return film.pops.map((layer) => layer.map((p) => {
+  // film.pops[k][j] = { area, sigma, eta, coverage, rank?, thick?, etaSpread? }: area is the grain's
+  // projected area (what catches light), coverage the projected area of all its grains per area of
+  // film. sigma is the spread of ln(area) within the emulsion. Grains of one emulsion also differ
+  // in how well they use light for reasons other than size; etaSpread is that spread of ln(eta),
+  // taken to run with size (the bigger grains of an emulsion are also its more efficient ones).
+  // rank is the sub-layer the emulsion is coated in (0 fast, 1 medium, 2 slow); a record with
+  // three emulsions has one in each. thick is the crystal's thickness relative to 0.12 µm: silver
+  // is counted in units of a 0.12 µm thick crystal, so a thicker grain carries more of it.
+  return film.pops.map((layer) => layer.map((p, j) => {
     const meanA = p.area * Math.exp(0.5 * p.sigma * p.sigma);
     const numPerUm2 = p.coverage / meanA;
-    const bins = GH_X.map((x, i) => ({ area: p.area * Math.exp(p.sigma * x), num: numPerUm2 * GH_W[i] }));
-    return { ...p, bins, numPerUm2 };
+    const bins = GH_X.map((x, i) => ({ area: p.area * Math.exp(p.sigma * x), eta: p.eta * Math.exp((p.etaSpread ?? 0) * x), num: numPerUm2 * GH_W[i] }));
+    return { ...p, rank: Math.min(NSUB - 1, p.rank ?? j), thick: p.thick ?? 1, bins, numPerUm2 };
   }));
 }
 
 // Expected category coverages for a uniform exposure (no noise): used by calibration and charts.
-export function expectedCoverage(pops, A, T, lut, out = new Float64Array(NCAT)) {
+export function expectedCoverage(pops, A, T, lut, out = new Float64Array(NS)) {
   out.fill(0); const p = [0, 0, 0];
   for (const pop of pops) for (const b of pop.bins) {
-    lutLookup(lut, pop.eta * b.area * A, T, p);
-    const cov = b.num * b.area * (pop.yf ?? 1);
-    out[0] += cov * p[0]; out[1] += cov * p[1]; out[2] += cov * p[2]; out[3] += cov * Math.max(0, 1 - p[0] - p[1] - p[2]);
+    lutLookup(lut, b.eta * b.area * A, T, p);
+    const cov = b.num * b.area * pop.thick, o = pop.rank * NCAT;
+    out[o] += cov * p[0]; out[o + 1] += cov * p[1]; out[o + 2] += cov * p[2]; out[o + 3] += cov * Math.max(0, 1 - p[0] - p[1] - p[2]);
   }
   return out;
 }
@@ -48,29 +58,28 @@ function binom(n, p, rand) {
 }
 
 // A: [Float32Array W*H] x 3 layers, photons per µm² (peak-equivalent, absorbable by that record)
-// returns S: Float32Array W*H*3*NCAT  (layer-major within pixel)
+// returns S: Float32Array W*H*3*NS  (per pixel: record, then sub-layer, then class)
 export function exposeEmulsion({ A, W, H, pxUm, T, film, lut, seed = 1, onProgress }) {
   const pops = populations(film);
   const rand = rng(seed);
-  const S = new Float32Array(W * H * 3 * NCAT);
+  const S = new Float32Array(W * H * 3 * NS);
   const pxArea = pxUm * pxUm;
   const p = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
     const Ak = A[k];
     for (const pop of pops[k]) for (const b of pop.bins) {
       const nMean = b.num * pxArea; // grains of this bin per pixel
-      // dye-forming equivalent per grain: fast layers are coupler-starved by design (small,
-      // diffuse dye clouds per grain keep granularity down), slow layers coupler-rich
-      const covPerGrain = b.area * (pop.yf ?? 1) / pxArea;
-      const fac = pop.eta * b.area;
+      const covPerGrain = b.area * pop.thick / pxArea, off = pop.rank * NCAT; // silver per grain
+      const fac = b.eta * b.area;
       for (let i = 0; i < W * H; i++) {
-        // grain count per pixel fluctuates (random packing)
-        const n = Math.floor(nMean + rand()); // grains are packed: count per pixel is nearly fixed
+        // grains lie at random in the gelatin: how many sit under a pixel is a Poisson count
+        // (the random-dot model behind Selwyn granularity); it is why grain persists in the highlights
+        const n = poisson(nMean, rand);
         lutLookup(lut, fac * Ak[i], T, p);
         const n0 = binom(n, p[0], rand);
         const r1 = n - n0; const n1 = binom(r1, p[1] / Math.max(1e-9, 1 - p[0]), rand);
         const r2 = r1 - n1; const n2 = binom(r2, p[2] / Math.max(1e-9, 1 - p[0] - p[1]), rand);
-        const o = (i * 3 + k) * NCAT;
+        const o = (i * 3 + k) * NS + off;
         S[o] += n0 * covPerGrain; S[o + 1] += n1 * covPerGrain; S[o + 2] += n2 * covPerGrain; S[o + 3] += (r2 - n2) * covPerGrain;
       }
     }

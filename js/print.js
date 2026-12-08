@@ -51,7 +51,9 @@ export function negDensity(M, d, agD, out) {
 }
 
 // The negative on a D50 light table
-export function renderNegative(M, dye, ag, W, H, { bleach = true, silverDensity = 0.55 } = {}) {
+// Neutral density of retained silver per unit of developed silver (film still in the developer, or bleach skipped)
+export const SILVER_DENSITY = 0.3;
+export function renderNegative(M, dye, ag, W, H, { bleach = true, silverDensity = SILVER_DENSITY } = {}) {
   const img = new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), T = new Float64Array(NB), dd = [0, 0, 0];
   for (let p = 0; p < W * H; p++) {
     dd[0] = dye[p * 3]; dd[1] = dye[p * 3 + 1]; dd[2] = dye[p * 3 + 2];
@@ -114,7 +116,7 @@ export function balancePrint(M, refDye, refAgD = 0) {
   return { logG, pack };
 }
 
-export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = 0.55, float = false }) {
+export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = SILVER_DENSITY, float = false }) {
   const img = float ? new Float32Array(W * H * 4) : new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
   const filt = filterDensity(M.lam, extraCC);
   const T = new Float64Array(NB);

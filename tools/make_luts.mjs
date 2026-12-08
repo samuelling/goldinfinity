@@ -10,7 +10,7 @@
 import fs from 'fs';
 import * as S from '../js/spectra.js';
 import { uplift } from '../js/photo.js';
-import { populations, expectedCoverage, exposeEmulsion, NCAT } from '../js/emulsion.js';
+import { populations, expectedCoverage, exposeEmulsion, NS } from '../js/emulsion.js';
 import { createDevelop } from '../js/develop.js';
 import * as PR from '../js/print.js';
 
@@ -34,12 +34,12 @@ for (const s of STOCKS) {
   const M = PR.prepPrintModel(prof, paper), pops = populations(film);
   const Mx = uplift(prof, T), Hmid = S.midgrayH(film.iso);
   const lin = (v) => S.srgbDecode(v);
-  const cells = N * N * N + 1, Sarr = new Float32Array(cells * 3 * NCAT), tmp = new Float64Array(NCAT);
+  const cells = N * N * N + 1, Sarr = new Float32Array(cells * 3 * NS), tmp = new Float64Array(NS);
   const fill = (idx, r, g, b) => { // r,g,b linear; 0.18 -> box-speed mid-grey
     for (let k = 0; k < 3; k++) {
       const A = Math.max(1e-3, Hmid / 0.18 * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b));
       expectedCoverage(pops[k], A, 1 / 125, lut, tmp);
-      for (let q = 0; q < NCAT; q++) Sarr[(idx * 3 + k) * NCAT + q] = tmp[q];
+      for (let q = 0; q < NS; q++) Sarr[(idx * 3 + k) * NS + q] = tmp[q];
     }
   };
   let idx = 0; // .cube order: red fastest, then green, then blue

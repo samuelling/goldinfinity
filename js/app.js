@@ -476,9 +476,10 @@ function buildWorkshop() {
 }
 function popTable() {
   const c = data.calib; const names = ['fast', 'medium', 'slow'], rec = ['Red', 'Green', 'Blue'];
-  let h = '<table><tr><th>Sub-layer</th><th>median area µm²</th><th>size spread σ</th><th>absorption η</th><th>silver coverage</th><th>≈ g/m² Ag</th><th>coupler level</th></tr>';
-  c.pops.forEach((layer, k) => layer.forEach((p, j) => { h += `<tr><td>${rec[k]} ${names[j]}</td><td>${p.area}</td><td>${p.sigma.toFixed(2)}</td><td>${p.eta.toFixed(3)}</td><td>${p.coverage.toFixed(2)}</td><td>${(p.coverage * 0.45).toFixed(2)}</td><td>${p.yf}</td></tr>`; }));
-  h += `</table><p class="note">${c.label} (ISO ${c.iso}). Mid-grey at box speed puts ${c.midA.map((v) => v.toFixed(0)).join(' / ')} photons per µm² (peak-equivalent) on the red / green / blue records. Coverage is µm² of crystal per µm² of film; silver weight assumes 0.12 µm thick tabular crystals.</p>`;
+  const per = (v, r) => (Array.isArray(v) ? v[r] : v), cap = (k, r) => per(c.dyeCap[k], r), yld = (k, r) => per(c.dyeYield[k], r);
+  let h = '<table><tr><th>Sub-layer</th><th>median area µm²</th><th>size spread σ</th><th>absorption η</th><th>silver coverage</th><th>≈ g/m² Ag</th><th>coupler: most dye (D)</th><th>dye the silver could make (D)</th></tr>';
+  c.pops.forEach((layer, k) => layer.forEach((p, j) => { h += `<tr><td>${rec[k]} ${names[p.rank ?? Math.min(2, j)]}</td><td>${(+p.area).toFixed(2)}</td><td>${p.sigma.toFixed(2)}</td><td>${p.eta.toFixed(3)}</td><td>${p.coverage.toFixed(2)}</td><td>${(p.coverage * 0.45).toFixed(2)}</td><td>${cap(k, p.rank ?? Math.min(2, j)).toFixed(2)}</td><td>${(yld(k, p.rank ?? Math.min(2, j)) * p.coverage).toFixed(2)}</td></tr>`; }));
+  h += `</table><p class="note">${c.label} (ISO ${c.iso}). Mid-grey at box speed puts ${c.midA.map((v) => v.toFixed(0)).join(' / ')} photons per µm² (peak-equivalent) on the red / green / blue records. Coverage is µm² of crystal per µm² of film; silver weight assumes 0.12 µm thick tabular crystals. Each sub-layer has coupler for only so much dye: where its silver could make more, the layer is coupler-starved, which is what keeps the grain of the fast layers out of the mid-tones.</p>`;
   $('popTable').innerHTML = h;
 }
 
