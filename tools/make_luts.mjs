@@ -10,7 +10,7 @@
 import fs from 'fs';
 import * as S from '../js/spectra.js';
 import { uplift } from '../js/photo.js';
-import { populations, expectedCoverage, exposeEmulsion, NS } from '../js/emulsion.js';
+import { populations, expectedCoverage, exposeEmulsion, expectEmulsion, NS } from '../js/emulsion.js';
 import { createDevelop } from '../js/develop.js';
 import * as PR from '../js/print.js';
 
@@ -66,7 +66,7 @@ for (const s of STOCKS) {
   for (const le of LE) {
     const A = film.midA.map((m) => Float32Array.from({ length: PW * PH }, () => m * Math.pow(10, le)));
     const Sg = exposeEmulsion({ A, W: PW, H: PH, pxUm: PX_REF, T: 1 / 125, film, lut, seed: 7 + Math.round(le * 10) });
-    const d2 = createDevelop({ W: PW, H: PH, S: Sg, pxUm: PX_REF, film, cell: 2, chem: film.chem || {} });
+    const d2 = createDevelop({ W: PW, H: PH, S: Sg, E: expectEmulsion({ A, W: PW, H: PH, T: 1 / 125, film, lut }), pxUm: PX_REF, film, cell: 2, chem: film.chem || {} });
     while (d2.t < d2.P.timeS - 1e-9) d2.step(1);
     const rr = d2.render({});
     const m = [0, 0, 0], v = [0, 0, 0];

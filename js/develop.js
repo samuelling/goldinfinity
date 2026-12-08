@@ -8,7 +8,12 @@
 // short of what the silver could have made (D = cap · (1 − e^(−yield · silver / cap))). Fast
 // layers are coated coupler-starved on purpose: a big grain standing alone in the shadows makes
 // its full cloud of dye, but in the mid-tones the layer's dye is set by the coupler, not by which
-// grains happened to develop, and the grain of the picture stays fine. Some of the
+// grains happened to develop, and the grain of the picture stays fine. How far the coupler is
+// used up around a pixel is set by the silver expected to develop there (E, the grain populations
+// without their luck); the pixel's own grains (S) add or remove dye at the rate that leaves:
+//   dye = D(expected silver) + D'(expected silver) · (its silver − expected silver).
+// So the mean density of a patch does not depend on how finely it is sampled, and its
+// granularity is the one tools/granularity.mjs computes. Some of the
 // couplers are DIR couplers: they release an inhibitor that diffuses to neighbouring areas
 // and other layers (sharpness and inter-image colour effects).
 //
@@ -46,7 +51,9 @@ export function devFrac(theta, tau, b) {
   return 1 - (b * Math.exp(-a * theta) - a * Math.exp(-b * theta)) / (b - a);
 }
 
-export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffusion = true }) {
+// S: grain populations as drawn (emulsion.js exposeEmulsion); E: as expected (expectEmulsion).
+// Without E the populations in S are taken to be the expected ones (uniform patches, tables).
+export function createDevelop({ W, H, S, E = S, pxUm, film, chem = {}, cell = 2, diffusion = true }) {
   const P = { ...DEFAULT_CHEM, ...chem };
   const agi = AGITATION[P.agitation] || AGITATION.rotary;
   const CW = Math.ceil(W / cell), CH = Math.ceil(H / cell), NC = CW * CH;
@@ -66,13 +73,13 @@ export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffus
   const frTab = taus.map((tau) => Float32Array.from({ length: TH_N + 1 }, (_, i) => devFrac(i * TH_STEP, tau, P.growth)));
   const fr = (q, th) => { const x = th / TH_STEP; if (x >= TH_N) return frTab[q][TH_N]; const i = x | 0, f = x - i; const tb = frTab[q]; return tb[i] + (tb[i + 1] - tb[i]) * f; };
 
-  // aggregate grain coverage per cell (mean over its pixels)
+  // expected grain coverage per cell (mean over its pixels): the chemistry follows the expectation
   const Sc = new Float32Array(NC * 3 * NS);
   const cnt = new Float32Array(NC);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = ((y / cell) | 0) * CW + ((x / cell) | 0); cnt[c]++;
     const po = (y * W + x) * 3 * NS, co = c * 3 * NS;
-    for (let q = 0; q < 3 * NS; q++) Sc[co + q] += S[po + q];
+    for (let q = 0; q < 3 * NS; q++) Sc[co + q] += E[po + q];
   }
   for (let c = 0; c < NC; c++) for (let q = 0; q < 3 * NS; q++) Sc[c * 3 * NS + q] /= cnt[c];
 
@@ -148,8 +155,9 @@ export function createDevelop({ W, H, S, pxUm, film, chem = {}, cell = 2, diffus
           const th = (theta[(y0 * CW + x0) * 3 + k] * (1 - wx) + theta[(y0 * CW + x1) * 3 + k] * wx) * (1 - wy) + (theta[(y1 * CW + x0) * 3 + k] * (1 - wx) + theta[(y1 * CW + x1) * 3 + k] * wx) * wy;
           const so = (i * 3 + k) * NS; let at = 0, d = 0;
           for (let r = 0; r < NSUB; r++) {
-            let a = 0; for (let q = 0; q < NCAT; q++) { const s = S[so + r * NCAT + q]; if (s > 0) a += s * fr(q, th); }
-            at += a; d += dyeOf(k, r, a);
+            let a = 0, e = 0;
+            for (let q = 0; q < NCAT; q++) { const f = fr(q, th); a += S[so + r * NCAT + q] * f; e += E[so + r * NCAT + q] * f; }
+            at += a; d += dyeOf(k, r, e) + dyeY[k][r] * Math.exp(-dyeY[k][r] * e / dyeCap[k][r]) * (a - e);
           }
           ag[i * 3 + k] = at;
           dye[i * 3 + k] = d;

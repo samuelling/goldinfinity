@@ -88,6 +88,18 @@ export function exposeEmulsion({ A, W, H, pxUm, T, film, lut, seed = 1, onProgre
   return S;
 }
 
+// The same populations without the luck: what each pixel is expected to hold, given its light.
+// Development needs both. How far a sub-layer's coupler is used up around a pixel follows what
+// develops there on average; the pixel's own grains then add or remove dye at the going rate.
+export function expectEmulsion({ A, W, H, T, film, lut }) {
+  const pops = populations(film), E = new Float32Array(W * H * 3 * NS), tmp = new Float64Array(NS);
+  for (let k = 0; k < 3; k++) for (let i = 0; i < W * H; i++) {
+    expectedCoverage(pops[k], A[k][i], T, lut, tmp);
+    const o = (i * 3 + k) * NS; for (let q = 0; q < NS; q++) E[o + q] = tmp[q];
+  }
+  return E;
+}
+
 // ---- Light spreading inside the film before it is absorbed.
 // Irradiation: scatter off grains blurs each record (deeper layers more).
 // Halation: light that crosses the emulsion reflects off the back of the base and returns

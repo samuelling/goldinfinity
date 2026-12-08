@@ -1,12 +1,12 @@
 // Darkroom worker: exposure of the emulsion, development, prints and the grain loupe.
 import * as S from './spectra.js';
 import * as K from './kinetics.js';
-import { exposeEmulsion, lightSpread, populations, expectedCoverage, NCAT, NSUB, NS } from './emulsion.js';
+import { exposeEmulsion, expectEmulsion, lightSpread, populations, expectedCoverage, NCAT, NSUB, NS } from './emulsion.js';
 import { createDevelop, devFrac } from './develop.js';
 import * as PR from './print.js';
 
 let film = null, filmProf = null, paperProf = null, lut = null, M = null;
-let W = 0, H = 0, pxUm = 0, A = null, S_ = null, T = 0.01, dev = null, result = null, chemUsed = null;
+let W = 0, H = 0, pxUm = 0, A = null, S_ = null, E_ = null, T = 0.01, dev = null, result = null, chemUsed = null;
 let bleach = true;
 
 const post = (type, data, transfer) => postMessage({ type, ...data }, transfer || []);
@@ -58,12 +58,13 @@ onmessage = async (ev) => {
       const A0 = m.A ? m.A : m.Q.map((q) => Float32Array.from(q, (v) => v * fac));
       A = lightSpread(A0, W, H, pxUm, m.spread);
       S_ = exposeEmulsion({ A, W, H, pxUm, T, film, lut, seed: m.seed || 1, onProgress: (p) => post('progress', { what: 'expose', p }) });
+      E_ = expectEmulsion({ A, W, H, T, film, lut });
       dev = null; result = null;
       const img = latentMap();
       post('exposed', { stats: stats(), latent: img, W, H }, [img.buffer]);
     } else if (m.type === 'develop') {
       chemUsed = m.chem; bleach = m.bleach !== false;
-      dev = createDevelop({ W, H, S: S_, pxUm, film, chem: m.chem, cell: m.cell || 2 });
+      dev = createDevelop({ W, H, S: S_, E: E_, pxUm, film, chem: m.chem, cell: m.cell || 2 });
       const total = dev.P.timeS, frameEvery = Math.max(5, total / 24);
       let nextFrame = frameEvery; const dt = 1;
       const half = 2;
