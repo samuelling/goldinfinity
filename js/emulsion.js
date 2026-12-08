@@ -37,6 +37,9 @@ export function expectedCoverage(pops, A, T, lut, out = new Float64Array(NCAT)) 
 // binomial draw (normal approximation for large n, exact-ish otherwise)
 function binom(n, p, rand) {
   if (p <= 0 || n <= 0) return 0; if (p >= 1) return n;
+  // near-certain events are counted by their misses: the rare-event branch below would
+  // return about 745 (where exp(-n·p) underflows) however many grains there are
+  if (p > 0.5) return n - binom(n, 1 - p, rand);
   const m = n * p;
   if (m > 12 && n * (1 - p) > 12) { const v = Math.round(m + Math.sqrt(m * (1 - p)) * gauss(rand)); return v < 0 ? 0 : v > n ? n : v; }
   if (n < 40) { let k = 0; for (let i = 0; i < n; i++) if (rand() < p) k++; return k; }
