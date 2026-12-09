@@ -243,7 +243,7 @@
     <section class="panel">
       <h2>Film filter</h2>
       <p class="lede">The same physics, made instant. For every colour, GoldInfinity ran the full chain (light spectrum, the film's sensitivities, its grain populations, standard C-41, a print on colour paper) and stored the result as a colour table. Grain and halation come from the grain-level simulation. Runs on your GPU at full resolution.</p>
-      <div class="field"><label>1 · Photos</label><input type="file" id="ffile" accept="image/*" multiple><small id="finfo">JPEG, PNG or HEIC (Safari). Filtered up to 8192 px.</small></div>
+      <div class="field"><label>1 · Photos</label><input type="file" id="ffile" accept="image/*,.dng,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.rwl,.pef,.srw,.3fr,.fff,.iiq,.erf,.mef,.mos,.mrw,.x3f,.kdc,.dcr,.raw" multiple><small id="finfo">JPEG, PNG, HEIC (Safari) or camera RAW (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 and more). Choose or drop several at once. RAWs are decoded here in your browser, a few seconds each, and keep the highlights a JPEG would have clipped. Filtered up to 8192 px.</small></div>
       <div class="field"><label>View</label>
         <div class="seg" id="fview"><button data-v="split" class="on">Before | after</button><button data-v="film">Film</button><button data-v="orig">Original</button></div></div>
       <div class="field"><label>2 · Film</label>
@@ -256,6 +256,7 @@
         <div class="seg" id="fhal"><button data-h="1" class="on">On</button><button data-h="0">Off</button></div></div>
       <div class="field"><label for="fstr">Strength <output id="fstrOut"></output></label><input type="range" id="fstr" min="0" max="1" step="0.05" value="1"></div>
       <div class="row"><button class="go" id="fsave" disabled>Save JPEG</button><button class="ghost" id="fnewgrain">New grain</button></div>
+      <div class="row"><button class="ghost" id="fsaveall" hidden>Save all as zip</button></div>
       <div class="field"><label>For other apps</label>
         <small>3D LUTs (.cube) for Photoshop (Color Lookup), Lightroom (as a profile via Photoshop), DaVinci Resolve, Final Cut, Premiere, Affinity and LUT-capable phone camera apps. Colour and tone only; no grain or halation.
         <br><a href="luts/GoldInfinity_Gold200.cube" download>Gold 200</a> · <a href="luts/GoldInfinity_Gold400.cube" download>Gold 400</a> · <a href="luts/GoldInfinity_Gold800.cube" download>Gold 800</a> · <a href="luts/GoldInfinity_HL145.cube" download>HL-145</a> · <a href="luts/GoldInfinity_HLIIE.cube" download>HL-IIE</a></small></div>
