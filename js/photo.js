@@ -25,8 +25,10 @@ function bradford(fromW, toW) {
   return mat3mul(inv3(MB), mat3mul([d[0] / s[0], 0, 0, 0, d[1] / s[1], 0, 0, 0, d[2] / s[2]], MB));
 }
 
-// 3x3 matrix: linear sRGB -> photons per µm² (peak-equivalent) for each film record, per lux·s of a white pixel
-export function uplift(prof, T) {
+// 3x3 matrix: linear sRGB -> photons per µm² (peak-equivalent) for each film record, per lux·s of a white pixel.
+// filt (optional, one transmittance per wavelength of S.LAMBDA): a filter on the lens, e.g. the daylight
+// conversion filter a tungsten film is shot through outdoors. Light it holds back never reaches the film.
+export function uplift(prof, T, filt = null) {
   const L = S.LAMBDA, n = L.length;
   const rb = L.map((l) => 1 / (1 + Math.exp((l - 490) / 13))), rr = L.map((l) => 1 / (1 + Math.exp(-(l - 588) / 13)));
   const rho = [rr, L.map((_, i) => Math.max(0, 1 - rr[i] - rb[i])), rb];
@@ -42,10 +44,21 @@ export function uplift(prof, T) {
   const k = 1 / S.illuminance(white);
   const G = new Array(9).fill(0);
   for (let j = 0; j < 3; j++) for (let i = 0; i < n; i++) {
-    const ph = k * B[j][i] / Yw * (L[i] * 1e-9) / (S.H_PLANCK * S.C_LIGHT) * 1e-12;
+    const ph = k * B[j][i] / Yw * (L[i] * 1e-9) / (S.H_PLANCK * S.C_LIGHT) * 1e-12 * (filt ? filt[i] : 1);
     for (let r = 0; r < 3; r++) G[r * 3 + j] += ph * prof.sensP[r][i] * S.DL;
   }
   return mat3mul(G, P);
+}
+
+// An amber daylight-conversion filter (the kind built into Super 8 cameras for tungsten film): it turns
+// 5500 K daylight into the spectrum of 3200 K tungsten light, and costs two thirds of a stop, which is
+// what the data sheets' exposure indexes say (500T: 500 under tungsten, 320 in daylight through it).
+export function daylightFilter() {
+  const L = S.LAMBDA, r = Array.from(L, (l) => S.planck(l, 3200) / S.planck(l, 5500));
+  let a = 0, b = 0;
+  for (let i = 0; i < L.length; i++) { const y = S.planck(L[i], 5500) * S.ybar(L[i]); a += y * r[i]; b += y; }
+  const sc = 0.64 * b / a;
+  return Float64Array.from(r, (v) => Math.min(0.92, v * sc));
 }
 
 let W = 0, H = 0, img0 = null, worker = null, pending = null, cfg = null;

@@ -13,3 +13,8 @@ Changes to spektrafilm profiles used in GoldInfinity
             Publication E-7024 (Ultra Max 800, Dec 2007); channel_density copied
             from kodak_ultramax_400 (spektrafilm, CC BY-SA 4.0). calib_ultramax800.json
             fitted to it.
+2026-12-09  film_vision3_50d.json, film_vision3_200t.json, film_vision3_500t.json,
+            paper_2383.json: subsets of kodak_vision3_50d, kodak_vision3_200t,
+            kodak_vision3_500t and kodak_2383 (spektrafilm), same fields as above,
+            values unchanged. calib_vision3_*.json fitted to them in ECN-2, with
+            granularity targets digitised from the VISION3 brochures' rms curves.
