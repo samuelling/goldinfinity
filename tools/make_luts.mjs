@@ -27,6 +27,7 @@ const STOCKS = [
   { key: 'ultramax800', name: 'Gold 800', calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json' },
   { key: 'hl145', name: 'HL-145', calib: 'data/calib_hl145.json', prof: 'data/film_ultramax400.json' },
   { key: 'hliie', name: 'HL-IIE', calib: 'data/calib_hliie.json', prof: 'data/film_ultramax400.json' },
+  { key: 'hl968', name: 'HL-968', calib: 'data/calib_hl968.json', prof: 'data/film_hl968.json' },
   { key: 'vision3_50d', name: 'S 50D', calib: 'data/calib_vision3_50d.json', prof: 'data/film_vision3_50d.json', ...SUPER },
   { key: 'vision3_200t', name: 'S 200T', calib: 'data/calib_vision3_200t.json', prof: 'data/film_vision3_200t.json', ...SUPER, filter: true },
   { key: 'vision3_500t', name: 'S 500T', calib: 'data/calib_vision3_500t.json', prof: 'data/film_vision3_500t.json', ...SUPER, filter: true },
