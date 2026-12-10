@@ -4,16 +4,26 @@ A photochemical camera in the browser. Spectral light from a path-traced scene f
 
 Live: https://linglab.org/goldinfinity/
 
-## Shooting
+## The site
+
+The front page is a film lab for photos people already have, camera RAW files first (`index.html`, `js/lab.js`):
+
+- **Lab** (the default): any number of photos, instantly, through the films' colour tables (below).
+- **Grain by grain**: one photo through the whole simulation. "Develop this one grain by grain" in the Lab hands the current photo and film over. RAWs go in as linear light, highlights above white included.
+- **Live camera**: the phone or laptop camera.
+
+The walk-and-shoot back yard and the workshop are at `yard/` (`yard/index.html`, `js/app.js`). Films are named as in the GOLD ∞ app (G 200, G 400, G 800, HL-145, HL-IIE, HL-968), with a gold star on Hans G. Ling's; `js/config.js` lists them for both pages. RAW decoding is shared in `js/raw.js`.
+
+## The back yard (yard/)
 
 Walk around a back yard (drag to look, WASD / arrow keys or an on-screen joystick to walk, Q/E to crouch and stand, tap to focus, scroll or the lens buttons for 28/35/50/85 mm). The viewfinder is the spectral path tracer running live. The shutter holds the camera still while light accumulates, then either:
 
 - **Lab (automatic):** exposes at the metered shutter speed (aperture priority, with exposure compensation), develops in standard C-41, prints balanced on the chart's grey patch (or the whole frame if the chart isn't in shot), and adds the frame to a 36-exposure roll while you keep walking; or
 - **Darkroom:** takes you through exposure, development, printing and the grain loupe step by step.
 
-## Filter
+## Lab (instant film)
 
-The **Filter** tab applies Gold 200 / 400 / 800 to any photo instantly on the GPU, at up to 8192 px. `tools/make_luts.mjs` bakes the physical chain (smooth-spectrum uplift → emulsion → standard C-41 → spectral print, balanced on grey) into a 33³ colour table per stock, and measures grain from the grain-level simulation as noise in log exposure; the filter adds that grain (scaled to the photo's resolution as a 35 mm frame) and halation before the table. The tables are also in `luts/` as .cube files for other apps (colour and tone only).
+The **Lab** tab applies G 200 / 400 / 800 and the homages to any photo instantly on the GPU, at up to 8192 px. `tools/make_luts.mjs` bakes the physical chain (smooth-spectrum uplift → emulsion → standard C-41 → spectral print, balanced on grey) into a 33³ colour table per stock, and measures grain from the grain-level simulation as noise in log exposure; the filter adds that grain (scaled to the photo's resolution as a 35 mm frame) and halation before the table. The tables are also in `luts/` as .cube files for other apps (colour and tone only).
 
 It takes camera RAW files too (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 and more), decoded in the browser by LibRaw compiled to WebAssembly (`js/vendor/libraw/`, loaded only when a RAW is opened). The RAW is demosaiced with the camera's white balance and colour matrix into linear light, brightened the way dcraw does by default (1 % of the picture at white) but not clipped, so highlights above white survive until Exposure brings them down. Several photos can be loaded at once and saved together as a zip, all through the same film and settings.
 
@@ -21,9 +31,9 @@ It takes camera RAW files too (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 and more), 
 
 The **Live camera** tab uses your phone or laptop camera (video only; the camera stops when you leave the tab). The viewfinder shows a grain-free preview of the film and print, from a 21³ table computed with the same emulsion, development and paper models. The shutter takes a centred 3:2 frame, which goes through the full grain-level simulation onto a 36-exposure roll.
 
-## Your photo
+## Grain by grain
 
-The **Your photo** tab puts a real JPEG/PNG through the same film. Each pixel's colour is rebuilt as a smooth spectrum (three smooth reflectance bands under a black-body light of chosen colour temperature, mixed to match the pixel's colour exactly for a standard observer, with the camera's white balance undone), which then exposes the emulsion through its real spectral sensitivities. The centre-weighted mean is metered to the film's mid-grey.
+The **Grain by grain** tab puts a real photo (RAW, JPEG, PNG or HEIC) through the same film. Each pixel's colour is rebuilt as a smooth spectrum (three smooth reflectance bands under a black-body light of chosen colour temperature, mixed to match the pixel's colour exactly for a standard observer, with the camera's white balance undone), which then exposes the emulsion through its real spectral sensitivities. The centre-weighted mean is metered to the film's mid-grey.
 
 ## Films
 
@@ -35,7 +45,7 @@ The **Your photo** tab puts a real JPEG/PNG through the same film. Each pixel's 
 | HL-145 | homage: the example film of US 5,763,145 (H. G. Ling, Eastman Kodak, 1998) | `tools/build_homages.mjs`: every emulsion's grain size and thickness, silver laydown and coupler laydown, layer by layer (13 emulsions in 8 layers), from the patent's Example 1. What the patent does not give (light absorbed per grain, dye per gram of coupler and per unit of silver) is set so speed and tone curve match GI-400 (0.01 D rms); the grain is the patent film's own, about twice GI-400's in the shadows and in the red record |
 | HL-IIE | homage: GI-400 with the interimage effect of US 5,286,613 (W. J. Begley & H. G. Ling, Eastman Kodak, 1994) | `tools/build_homages.mjs`: DIR release and cross-layer inhibition raised until the green record's interimage ratio rises by the patent's Table VI factor (wash-out DIR chemistry of US 5,272,043); neutral contrast held. More saturated colour |
 
-The two homages are available in the Filter tab and as .cube LUTs.
+The homages are in the Lab and Grain by grain tabs, and as .cube LUTs.
 
 ## Pipeline
 

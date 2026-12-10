@@ -10,7 +10,7 @@
 import fs from 'fs';
 import * as S from '../js/spectra.js';
 import * as K from '../js/kinetics.js';
-import { wedge, targetSigma, APERTURE_UM2 } from './granularity.mjs';
+import { wedge, targetSigma, APERTURE_UM2, V3_500T, V3_50D, V3_200T } from './granularity.mjs';
 
 const stock = process.argv[2] || 'ultramax400';
 const cfg = {
@@ -18,7 +18,13 @@ const cfg = {
   ultramax400: { file: 'film_ultramax400.json', iso: 400, areas: [1.15, 0.45, 0.17], label: 'GI-400', pgi: 46 },
   gold200: { file: 'film_gold200.json', iso: 200, areas: [0.8, 0.32, 0.13], label: 'GI-200', pgi: 44 },
   ultramax800: { file: 'film_ultramax800.json', iso: 800, areas: [1.7, 0.65, 0.24], label: 'GI-800', pgi: 48, sgMax: 1.8 }, // its long straight line needs emulsions of wider latitude
+  // motion-picture negatives for Super ∞: developed in ECN-2 (3 min at 41.1 °C), exposed at about 1/50 s,
+  // the tungsten stocks rated and measured under 3200 K; granularity from each stock's own rms curves
+  vision3_50d: { file: 'film_vision3_50d.json', iso: 50, areas: [0.55, 0.22, 0.1], label: 'V3-50D', grainTable: V3_50D, sgMax: 1.8, ...motion(5500) },
+  vision3_200t: { file: 'film_vision3_200t.json', iso: 200, areas: [0.8, 0.32, 0.13], label: 'V3-200T', grainTable: V3_200T, sgMax: 1.8, ...motion(3200) },
+  vision3_500t: { file: 'film_vision3_500t.json', iso: 500, areas: [1.15, 0.45, 0.17], label: 'V3-500T', grainTable: V3_500T, pgi: 40, sgMax: 1.8, ...motion(3200) },
 }[stock];
+function motion(illK) { return { illK, texp: 1 / 50, chem: { tempC: 41.1, timeS: 180 } }; }
 const root = new URL('..', import.meta.url).pathname;
 const prof = S.prepareProfile(JSON.parse(fs.readFileSync(root + 'data/' + cfg.file)));
 
@@ -32,13 +38,13 @@ if (fs.existsSync(lutPath) && !process.env.REBUILD) {
   fs.writeFileSync(lutPath, JSON.stringify({ kinetics: K.DEFAULT_KIN, mu: K.LUT_MU, T: K.LUT_T, trials: 3000, data: Array.from(lut, (v) => +v.toFixed(4)) }));
 }
 
-const spd = Float64Array.from(S.LAMBDA, (l) => S.planck(l, 5500));
+const spd = Float64Array.from(S.LAMBDA, (l) => S.planck(l, cfg.illK || 5500));
 const midA = S.layerFluence(S.photonFluenceForExposure(spd, S.midgrayH(cfg.iso)), prof);
 console.log('mid-grey layer fluence (photons/µm², peak-equivalent):', midA.map((v) => v.toFixed(1)).join(' '));
 
 const LOGE = []; for (let x = -2.6; x <= 3.6001; x += 0.2) LOGE.push(+x.toFixed(2));
 const target = [0, 1, 2].map((k) => LOGE.map((x) => S.interpCurve(prof.logE, prof.curves[k], x)));
-const Texp = 1 / 100;
+const Texp = cfg.texp || 1 / 100;
 
 const W_GRAIN = +(process.env.W_GRAIN || 0.06); // weight of the granularity term against the curves
 const ETA_MAX = +(process.env.ETA_MAX || 0.1), SG_MAX = cfg.sgMax || 1.3, SA_MAX = 0.5, Y_MAX = 3, COV_REF = 4.5, W_SILVER = 0.02;
@@ -60,10 +66,10 @@ function makeFilm(par) {
 }
 const Awedge = [0, 1, 2].map((k) => LOGE.map((x) => midA[k] * Math.pow(10, x)));
 function simulateWedge(film) { // net densities and granularity (48 µm aperture) of every step
-  const w = wedge(film, { lut, A: Awedge, Texp, chem: {} });
+  const w = wedge(film, { lut, A: Awedge, Texp, chem: cfg.chem || {} });
   return { dens: w.dye.map((d) => { const m = d[0]; return d.map((v) => v - m); }), sigma: w.sigma };
 }
-const grainTarget = (k, netD) => targetSigma(k, netD, cfg.pgi);
+const grainTarget = (k, netD) => targetSigma(k, netD, cfg.pgi, cfg.grainTable);
 function loss(par, parts) {
   const film = makeFilm(par), sim = simulateWedge(film);
   let e = 0, eg = 0;
@@ -158,7 +164,7 @@ for (let i = 0; i < LOGE.length; i += 3) console.log(LOGE[i].toFixed(1).padStart
 const names = ['fast', 'medium', 'slow'];
 film.pops.forEach((layer, k) => layer.forEach((p, j) => console.log('RGB'[k], names[j], `area ${p.area.toFixed(3)} µm² (${(2 * Math.sqrt(p.area / Math.PI)).toFixed(2)} µm)  eta ${p.eta.toFixed(3)}  spread: size ${p.sigma.toFixed(2)} eta ${p.etaSpread.toFixed(2)}  coverage ${p.coverage.toFixed(2)}  coupler ${film.dyeCap[k][j].toFixed(2)} D  (silver could make ${(film.dyeYield[k][j] * p.coverage).toFixed(2)})`)));
 console.log('dye per unit silver', film.dyeYield.map((v) => v[0].toFixed(3)));
-const outFilm = { stock, label: cfg.label, iso: cfg.iso, midA, exposureTimeRef: Texp, profile: cfg.file, ...film, logE: LOGE, fitted: sim, target,
+const outFilm = { stock, label: cfg.label, iso: cfg.iso, midA, exposureTimeRef: Texp, profile: cfg.file, ...(cfg.chem ? { chem: cfg.chem, illK: cfg.illK } : {}), ...film, logE: LOGE, fitted: sim, target,
   grain: { apertureUm2: APERTURE_UM2, pgi: cfg.pgi, fitted: simAll.sigma.map((r) => r.map((v) => +v.toFixed(5))), target: grainT } };
 fs.writeFileSync(root + `data/calib_${stock}.json`, JSON.stringify(outFilm));
 console.log('wrote', `data/calib_${stock}.json`);

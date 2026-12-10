@@ -3,6 +3,7 @@ import * as K from './kinetics.js';
 import { createTracer, makeCamera, sunDirection, pixelRay, projectPoint, WEDGE } from './tracer.js';
 import { DEFAULT_CHEM } from './develop.js';
 import { raycast, collide, CHART, WEDGE_CARD } from './scene.js';
+import { STOCKS, DEV_PRESETS, D } from './config.js';
 
 const W = 768, H = 512, PX_UM = 36000 / W;
 const FSTOPS = [2, 2.8, 4, 5.6, 8, 11, 16, 22];
@@ -13,12 +14,6 @@ const LIGHTS = {
   golden: { elev: 5, az: 68, overcast: 0, turb: 1.6, label: 'Golden hour' },
   overcast: { elev: 40, az: 30, overcast: 1, turb: 1, label: 'Overcast' },
 };
-const STOCKS = {
-  gold200: { calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json', note: 'Gold 200, ISO 200: calibrated to Kodak Gold 200 datasheet curves (E-7022).' },
-  ultramax400: { calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json', note: 'Gold 400 line, ISO 400: Kodak "GC", sold today as UltraMax 400; calibrated to its datasheet curves (E-7023).' },
-  ultramax800: { calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json', note: 'Gold 800 line, ISO 800: Kodak Ultra Max 800 (E-7024, 2007); curves taken from the datasheet\'s vector graphics.' },
-};
-const DEV_PRESETS = { pull: { temp: 37.8, time: 150 }, std: { temp: 37.8, time: 195 }, push1: { temp: 37.8, time: 255 }, push2: { temp: 37.8, time: 330 } };
 const ROLL_LEN = 36;
 
 const $ = (id) => document.getElementById(id);
@@ -535,15 +530,11 @@ function drawSpec() {
 
 // ---------------- wiring ----------------
 function wire() {
-  for (const b of document.querySelectorAll('.mode')) b.addEventListener('click', () => {
-    for (const x of document.querySelectorAll('.mode')) x.classList.toggle('on', x === b);
-    const md = b.dataset.mode; $('guided').hidden = md !== 'guided'; $('workshop').hidden = md !== 'workshop'; $('photo').hidden = md !== 'photo'; $('live').hidden = md !== 'live'; $('filter').hidden = md !== 'filter';
-    if (md === 'filter' && !window.__filterMod) { window.__filterMod = import('./filter.js').then((m) => m.initFilter()).catch((e) => showError(e.message)); }
-    const liveCfg = { STOCKS, DEV_PRESETS, lut: data.lutCalibrated, paper: data.paperRaw, spread: st.spread, chemX: st.chemX };
-    if (md === 'live' && !window.__liveMod) { window.__liveMod = import('./live.js').then((m) => { m.initLive(liveCfg); return m; }).catch((e) => showError(e.message)); }
-    if (window.__liveMod) window.__liveMod.then((m) => m && m.liveShown(md === 'live'));
+  // this page has the back yard and the workshop; the lab, your photos and the live camera are on the front page
+  for (const b of document.querySelectorAll('.mode[data-mode]')) b.addEventListener('click', () => {
+    for (const x of document.querySelectorAll('.mode[data-mode]')) x.classList.toggle('on', x === b);
+    const md = b.dataset.mode; $('guided').hidden = md !== 'guided'; $('workshop').hidden = md !== 'workshop';
     if (md === 'workshop') { drawHD(); drawRecip(); drawSpec(); }
-    if (md === 'photo' && !window.__photoLoaded) { window.__photoLoaded = true; import('./photo.js').then((m) => m.initPhoto({ STOCKS, DEV_PRESETS, lut: data.lutCalibrated, paper: data.paperRaw, spread: st.spread, chemX: st.chemX })).catch((e) => showError(e.message)); }
   });
   for (const b of document.querySelectorAll('.steps button')) b.addEventListener('click', () => { if (st.viewing !== null && +b.dataset.step === 1) closeViewer(); else goStep(+b.dataset.step); });
   for (const b of document.querySelectorAll('#viewtabs button')) b.addEventListener('click', () => setView(b.dataset.view));
@@ -661,7 +652,7 @@ function wire() {
 
 async function main() {
   try {
-    const [lutJ, paper] = await Promise.all([loadJSON('data/lut.json'), loadJSON('data/paper_portra_endura.json')]);
+    const [lutJ, paper] = await Promise.all([loadJSON(D('data/lut.json')), loadJSON(D('data/paper_portra_endura.json'))]);
     data.lut = Float32Array.from(lutJ.data); data.lutCalibrated = data.lut; data.paperRaw = paper;
     await loadStock(st.stock);
     tracer = createTracer($('gl'), W, H);

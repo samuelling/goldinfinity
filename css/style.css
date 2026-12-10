@@ -139,3 +139,16 @@ input[type=file] { color: var(--muted); font: inherit; font-size: 13px; max-widt
 .split b::before { content: '‹ ›'; position: absolute; inset: 0; display: grid; place-items: center; color: #222; font: 700 14px system-ui; }
 .split span { position: absolute; top: 10px; font: 12px var(--mono); color: #fff; background: rgba(0,0,0,.55); padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 .split .l { right: 12px; } .split .r { left: 12px; }
+
+/* the lab page */
+a.mode { text-decoration: none; display: inline-flex; align-items: center; }
+a.mode:hover { color: var(--ink); }
+.seg { flex-wrap: wrap; }
+.star { font-style: normal; color: var(--gold); margin-left: 3px; font-size: 0.85em; }
+.seg button.on .star { color: #1a1408; }
+.starnote .star { margin: 0 2px 0 0; }
+.about-lab { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; padding: 8px 22px 24px; }
+.about-lab > div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.about-lab h3 { font-family: var(--serif); font-weight: 600; font-size: 18px; margin: 0 0 6px; }
+.about-lab h3::first-letter { color: var(--gold); }
+.about-lab p { color: var(--muted); font-size: 14px; margin: 0; }

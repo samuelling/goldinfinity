@@ -9,6 +9,7 @@
 // the smoothest spectrum that could have produced it.
 
 import * as S from './spectra.js';
+import { decodeRaw, shrink, rawGain, isRaw } from './raw.js';
 
 const $ = (id) => document.getElementById(id);
 const M_SRGB2XYZ = [0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041];
@@ -25,8 +26,10 @@ function bradford(fromW, toW) {
   return mat3mul(inv3(MB), mat3mul([d[0] / s[0], 0, 0, 0, d[1] / s[1], 0, 0, 0, d[2] / s[2]], MB));
 }
 
-// 3x3 matrix: linear sRGB -> photons per µm² (peak-equivalent) for each film record, per lux·s of a white pixel
-export function uplift(prof, T) {
+// 3x3 matrix: linear sRGB -> photons per µm² (peak-equivalent) for each film record, per lux·s of a white pixel.
+// filt (optional, one transmittance per wavelength of S.LAMBDA): a filter on the lens, e.g. the daylight
+// conversion filter a tungsten film is shot through outdoors. Light it holds back never reaches the film.
+export function uplift(prof, T, filt = null) {
   const L = S.LAMBDA, n = L.length;
   const rb = L.map((l) => 1 / (1 + Math.exp((l - 490) / 13))), rr = L.map((l) => 1 / (1 + Math.exp(-(l - 588) / 13)));
   const rho = [rr, L.map((_, i) => Math.max(0, 1 - rr[i] - rb[i])), rb];
@@ -42,13 +45,24 @@ export function uplift(prof, T) {
   const k = 1 / S.illuminance(white);
   const G = new Array(9).fill(0);
   for (let j = 0; j < 3; j++) for (let i = 0; i < n; i++) {
-    const ph = k * B[j][i] / Yw * (L[i] * 1e-9) / (S.H_PLANCK * S.C_LIGHT) * 1e-12;
+    const ph = k * B[j][i] / Yw * (L[i] * 1e-9) / (S.H_PLANCK * S.C_LIGHT) * 1e-12 * (filt ? filt[i] : 1);
     for (let r = 0; r < 3; r++) G[r * 3 + j] += ph * prof.sensP[r][i] * S.DL;
   }
   return mat3mul(G, P);
 }
 
-let W = 0, H = 0, img0 = null, worker = null, pending = null, cfg = null;
+// An amber daylight-conversion filter (the kind built into Super 8 cameras for tungsten film): it turns
+// 5500 K daylight into the spectrum of 3200 K tungsten light, and costs two thirds of a stop, which is
+// what the data sheets' exposure indexes say (500T: 500 under tungsten, 320 in daylight through it).
+export function daylightFilter() {
+  const L = S.LAMBDA, r = Array.from(L, (l) => S.planck(l, 3200) / S.planck(l, 5500));
+  let a = 0, b = 0;
+  for (let i = 0; i < L.length; i++) { const y = S.planck(L[i], 5500) * S.ybar(L[i]); a += y * r[i]; b += y; }
+  const sc = 0.64 * b / a;
+  return Float64Array.from(r, (v) => Math.min(0.92, v * sc));
+}
+
+let W = 0, H = 0, img0 = null, raw0 = null, linBuf = null, worker = null, pending = null, cfg = null;
 const st = { stock: 'ultramax400', T: 5500, comp: 0, dev: 'std', res: 1152, ref: 'integral', refPt: null, exp: 0, y: 0, m: 0, view: 'print', have: false };
 const images = {};
 const data = { stocks: {} };
@@ -70,19 +84,42 @@ async function loadStock(s) {
 
 async function loadFile(file) {
   if (!file) return;
-  let bmp;
-  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
-  catch { $('pinfo').textContent = 'This browser cannot open that file. Try a JPEG or PNG.'; return; }
-  img0 = bmp; $('pinfo').textContent = `${file.name} · ${bmp.width} × ${bmp.height}`;
+  img0 = raw0 = null;
+  if (isRaw(file)) {
+    $('pinfo').textContent = `${file.name} · decoding the RAW…`;
+    let img; try { img = await decodeRaw(file); } catch (e) { $('pinfo').textContent = `Couldn't decode ${file.name} as a RAW (${e.message}).`; return; }
+    raw0 = shrink(img, 3072); raw0.gain = rawGain(raw0.data);
+    $('pinfo').textContent = `${file.name} · RAW · ${img.width} × ${img.height}. Highlights above white are kept for the film.`;
+  } else {
+    let bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch { $('pinfo').textContent = 'This browser cannot open that file. Try a JPEG, PNG or camera RAW.'; return; }
+    img0 = bmp; $('pinfo').textContent = `${file.name} · ${bmp.width} × ${bmp.height}`;
+  }
   $('pdrop').hidden = true; $('pgo').disabled = false;
   prepare(); show('original');
 }
+// The picture at the chosen detail, as linear light (linBuf, 3 per pixel; a RAW may go above 1.0)
+// and as it shows on screen (images.original).
 function prepare() {
-  const long = st.res, sc = Math.min(1, long / Math.max(img0.width, img0.height));
-  W = Math.round(img0.width * sc); H = Math.round(img0.height * sc);
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img0, 0, 0, W, H);
-  images.original = ctx.getImageData(0, 0, W, H);
+  if (raw0) {
+    const r = shrink(raw0, st.res); W = r.width; H = r.height;
+    const N = W * H, out = new ImageData(W, H), o = out.data; linBuf = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      for (let c = 0; c < 3; c++) { const v = r.data[i * 3 + c] * raw0.gain; linBuf[i * 3 + c] = v; o[i * 4 + c] = Math.round(255 * S.srgbEncode(v)); }
+      o[i * 4 + 3] = 255;
+    }
+    images.original = out;
+  } else {
+    const long = st.res, sc = Math.min(1, long / Math.max(img0.width, img0.height));
+    W = Math.round(img0.width * sc); H = Math.round(img0.height * sc);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img0, 0, 0, W, H);
+    images.original = ctx.getImageData(0, 0, W, H);
+    const lin = new Float32Array(256); for (let i = 0; i < 256; i++) lin[i] = S.srgbDecode(i / 255);
+    const px = images.original.data, N = W * H; linBuf = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) linBuf[i * 3 + c] = lin[px[i * 4 + c]];
+  }
   st.have = false; delete images.print; delete images.negative; $('pviewtabs').hidden = true; $('pprint').hidden = true;
 }
 function show(v) {
@@ -93,18 +130,17 @@ function show(v) {
 }
 
 async function run() {
-  if (!img0) return;
+  if (!img0 && !raw0) return;
   $('pgo').disabled = true;
   try {
     prepare();
     busy(true, 0.02, 'Loading emulsion…');
     const film = await loadStock(st.stock);
     // linear light from the photo, and the meter reading (centre-weighted mean luminance)
-    const d = images.original.data, N = W * H;
-    const lin = new Float32Array(256); for (let i = 0; i < 256; i++) lin[i] = S.srgbDecode(i / 255);
+    const N = W * H, L = linBuf;
     let sY = 0, sw = 0;
     for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
-      const p = (y * W + x) * 4, Y = 0.2126 * lin[d[p]] + 0.7152 * lin[d[p + 1]] + 0.0722 * lin[d[p + 2]];
+      const p = (y * W + x) * 3, Y = 0.2126 * L[p] + 0.7152 * L[p + 1] + 0.0722 * L[p + 2];
       const dx = (x - W / 2) / (W / 2), dy = (y - H / 2) / (H / 2), w = Math.exp(-(dx * dx + dy * dy) * 1.6); sY += w * Y; sw += w;
     }
     const Ym = Math.max(1e-4, sY / sw);
@@ -112,7 +148,7 @@ async function run() {
     const Mx = uplift(film.prof, st.T);
     const A = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
     for (let i = 0; i < N; i++) {
-      const r = lin[d[i * 4]], g = lin[d[i * 4 + 1]], b = lin[d[i * 4 + 2]];
+      const r = L[i * 3], g = L[i * 3 + 1], b = L[i * 3 + 2];
       for (let k = 0; k < 3; k++) A[k][i] = Math.max(1e-3, Hwhite * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b));
     }
     const pxUm = 36000 / Math.max(W, H);
@@ -139,10 +175,16 @@ async function printIt() {
 function save(which) {
   const im = images[which]; if (!im) return;
   const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d').putImageData(im, 0, 0);
-  c.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `goldinfinity-${st.stock}-${which}.png`; a.click(); });
+  c.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `gold-infinity-${cfg.STOCKS[st.stock].name.replace(/\s+/g, '')}-${which}.png`; a.click(); });
 }
 
 function seg(id, attr, fn) { $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of $(id).children) x.classList.toggle('on', x === b); fn(b.dataset[attr]); }); }
+
+// hand a file over from the lab
+export function loadPhoto(file, stock) {
+  if (stock && cfg.STOCKS[stock]) { st.stock = stock; for (const b of $('pstock').children) b.classList.toggle('on', b.dataset.s === stock); $('pstockNote').textContent = cfg.STOCKS[stock].note; }
+  return loadFile(file);
+}
 
 export function initPhoto(c) {
   cfg = c;
@@ -167,7 +209,7 @@ export function initPhoto(c) {
   seg('pstock', 's', (s) => { st.stock = s; $('pstockNote').textContent = cfg.STOCKS[s].note; });
   seg('plight', 't', (t) => { st.T = +t; });
   seg('pdev', 'd', (d) => { st.dev = d; });
-  seg('pres', 'r', (r) => { st.res = +r; if (img0) { prepare(); show('original'); } });
+  seg('pres', 'r', (r) => { st.res = +r; if (img0 || raw0) { prepare(); show('original'); } });
   seg('pref', 'r', (r) => { st.ref = r; if (r === 'integral') printIt(); else $('pcaption').textContent = 'Tap something that should be neutral grey or white.'; });
   for (const b of document.querySelectorAll('#pviewtabs button')) b.addEventListener('click', () => show(b.dataset.pv));
   const upd = () => {

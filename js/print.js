@@ -82,10 +82,9 @@ function invCurve(xs, ys, d) { // monotone density curve -> logE
   return xs[xs.length - 1];
 }
 
-// Paper dye amounts that give a neutral mid-grey (L* ≈ 50, a* = b* = 0) under D50
-let _neutral = null;
+// Paper dye amounts that give a neutral mid-grey (L* ≈ 50, a* = b* = 0) under D50 (one answer per paper)
 export function neutralPaperDensities(M) {
-  if (_neutral) return _neutral;
+  if (M._neutral) return M._neutral;
   let d = [0.7, 0.7, 0.7];
   const res = (dd) => { const L = labOf(paperXYZ(M, dd)); return [L[0] - 50, L[1], L[2]]; };
   for (let it = 0; it < 40; it++) {
@@ -95,7 +94,7 @@ export function neutralPaperDensities(M) {
     const dx = S.solve3(A, r.map((v) => -v));
     d = d.map((v, j) => Math.max(0.05, v + Math.max(-0.3, Math.min(0.3, dx[j]))));
   }
-  _neutral = d; return d;
+  M._neutral = d; return d;
 }
 
 // Auto-balance like a printer: find per-layer exposure so that a reference area of the

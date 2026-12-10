@@ -64,18 +64,23 @@ export const V3_500T = {
   netD: [[0.02, 0.15, 0.37, 0.59, 0.81, 1.05, 1.27, 1.47, 1.64], [0.04, 0.19, 0.45, 0.73, 0.98, 1.21, 1.49, 1.74], [0.05, 0.20, 0.45, 0.70, 0.94, 1.19, 1.44, 1.67, 1.87]],
   sigma: [[0.0072, 0.0103, 0.0080, 0.0067, 0.0060, 0.0064, 0.0059, 0.0057, 0.0053], [0.0100, 0.0137, 0.0099, 0.0086, 0.0071, 0.0078, 0.0082, 0.0076], [0.0294, 0.0308, 0.0258, 0.0199, 0.0190, 0.0198, 0.0197, 0.0169, 0.0138]],
 };
+// The other VISION3 stocks, digitised the same way from their brochures (H-1-5203, H-1-5213) and read
+// at the same densities. The 200T brochure leaves out the red record's curve: it is 500T's red, scaled
+// by 200T's green against 500T's green.
+export const V3_50D = { netD: V3_500T.netD, sigma: [[0.0035, 0.0064, 0.0048, 0.0047, 0.0047, 0.0045, 0.0039, 0.0034, 0.0029], [0.0045, 0.0063, 0.005, 0.0046, 0.0044, 0.0046, 0.0048, 0.0044], [0.0097, 0.0113, 0.0101, 0.0096, 0.0085, 0.0086, 0.0082, 0.007, 0.0058]] };
+export const V3_200T = { netD: V3_500T.netD, sigma: [[0.0042, 0.0075, 0.0062, 0.0059, 0.0048, 0.0059, 0.0051, 0.0046, 0.004], [0.0068, 0.0098, 0.0078, 0.0069, 0.0064, 0.0068, 0.0065, 0.0058], [0.0176, 0.0224, 0.0163, 0.0147, 0.0153, 0.016, 0.0159, 0.0146, 0.0133]] };
 // Print Grain Index → granularity relative to VISION3 500T. The index rises 20 units when the
 // enlargement doubles (E-7022: 44 at 4.4×, 64 at 8.8×), and print granularity goes as the
 // enlargement, so 20 units is a factor of two. VISION3 500T has no index of its own: PORTRA 400
 // (same grain technology) is 37 and PORTRA 800 is 46, which puts a 500-speed film near 40.
 export const PGI_V3 = 40;
 export const pgiFactor = (pgi) => Math.pow(2, (pgi - PGI_V3) / 20);
-export function targetSigma(k, netD, pgi) {
-  const x = V3_500T.netD[k], y = V3_500T.sigma[k];
+export function targetSigma(k, netD, pgi, table = V3_500T) {
+  const x = table.netD[k], y = table.sigma[k];
   let v;
   if (netD <= x[0]) v = y[0]; else if (netD >= x[x.length - 1]) v = y[y.length - 1];
   else { let i = 1; while (x[i] < netD) i++; const t = (netD - x[i - 1]) / (x[i] - x[i - 1]); v = y[i - 1] * Math.pow(y[i] / y[i - 1], t); }
-  return v * pgiFactor(pgi);
+  return table === V3_500T ? v * pgiFactor(pgi) : v;
 }
 
 // node tools/granularity.mjs check: the formula against patches developed grain by grain
