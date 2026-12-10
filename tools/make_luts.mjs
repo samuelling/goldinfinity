@@ -47,7 +47,7 @@ for (const s of STOCKS) {
   const M = PR.prepPrintModel(prof, papers[s.paper || 'endura']), pops = populations(film);
   const Mx = uplift(prof, T, s.filter ? daylightFilter() : null), Hmid = S.midgrayH(film.iso), texp = s.texp || 1 / 125;
   const lin = (v) => S.srgbDecode(v);
-  const cells = N * N * N + 1, Sarr = new Float32Array(cells * 3 * NS), tmp = new Float64Array(NS);
+  const cells = N * N * N + 3, Sarr = new Float32Array(cells * 3 * NS), tmp = new Float64Array(NS);
   const fill = (idx, r, g, b) => { // r,g,b linear; 0.18 -> box-speed mid-grey
     for (let k = 0; k < 3; k++) {
       const A = Math.max(1e-3, Hmid / 0.18 * (Mx[k * 3] * r + Mx[k * 3 + 1] * g + Mx[k * 3 + 2] * b));
@@ -58,10 +58,16 @@ for (const s of STOCKS) {
   let idx = 0; // .cube order: red fastest, then green, then blue
   for (let ib = 0; ib < N; ib++) for (let ig = 0; ig < N; ig++) for (let ir = 0; ir < N; ir++) fill(idx++, lin(ir / (N - 1)), lin(ig / (N - 1)), lin(ib / (N - 1)));
   fill(idx, 0.18, 0.18, 0.18);
+  fill(idx + 1, S.srgbDecode(0.92), S.srgbDecode(0.92), S.srgbDecode(0.92));   // a white and a deep shadow, for the black-and-white printer
+  fill(idx + 2, S.srgbDecode(0.12), S.srgbDecode(0.12), S.srgbDecode(0.12));
   const dv = createDevelop({ W: cells, H: 1, S: Sarr, pxUm: 1000, film, cell: 1, diffusion: false, chem: film.chem || {} });
   while (dv.t < dv.P.timeS - 1e-9) dv.step(Math.min(1, dv.P.timeS - dv.t));
   const r = dv.render({});
-  const g = (cells - 1) * 3, bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
+  const g = (cells - 3) * 3, bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
+  // black and white: the lab's printer (PR.autoPrintMono) holds the negative's highlights and chooses the grade that
+  // brings its shadows to black; the viewfinder does the same for a typical scene, its 99th percentile a white (sRGB
+  // 0.92) and its 5th a shadow (0.12, 3.7 stops under mid-grey), since it can't see a picture's own range the way the lab does
+  if (s.mono) { const a = PR.autoPrintMono(M, bal.logG, PR.paperGrades(M), r.dye[(cells - 2) * 3], r.dye[(cells - 1) * 3]); bal.logG = bal.logG.map((v, k) => v + a.shift[k]); console.log('  printer: grade', a.grade.toFixed(1)); }
   const img = PR.renderPrint(M, r.dye, r.ag, cells, 1, { logG: bal.logG, float: true });
   let cube = `TITLE "GoldInfinity ${s.name}"\n# ${s.mono ? `Physically simulated black-and-white negative (${s.name}), developed in metol–hydroquinone, printed on variable-contrast paper at grade 2` : s.paper === 'p2383' ? `Physically simulated motion-picture colour negative (${s.name}), ECN-2, printed on print film and projected` : `Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper`}.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
   const bytes = new Uint8Array(N * N * N * 4);

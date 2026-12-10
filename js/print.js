@@ -140,6 +140,49 @@ function balanceMono(M, E) {
   return { logG: [0, 1, 2].map((k) => x - Math.log10(Math.max(1e-30, E[k]))), pack: { y: 0, m: 0, c: 0 } };
 }
 
+// Variable-contrast paper: the filtration for each grade, as the change in log exposure of the soft (green-sensitive,
+// layer 1) and hard (blue-sensitive, layer 2) emulsions from the unfiltered print. A grade is set by the print's mid-tone
+// gradient (reflection density per log exposure where the negative's mid-grey prints): 0 ≈ 1.25, 1 ≈ 1.55, 2 ≈ 1.95,
+// 3 ≈ 2.45, 4 ≈ 3.05, 5 ≈ 3.75. Yellow takes the hard emulsion's light away (softer), magenta the soft one's (harder);
+// the exposure is then set so that the negative's mid-grey still prints as mid-grey, as graded filter sets aim to.
+export function paperGrades(M) {
+  const L2D = (L) => -Math.log10(Math.pow((L + 16) / 116, 3));   // L* → reflection density
+  const x0 = (() => { let lo = M.papLogE[0], hi = M.papLogE[M.papLogE.length - 1]; for (let i = 0; i < 60; i++) { const m = 0.5 * (lo + hi); if (monoGrey(M, m) > 50) lo = m; else hi = m; } return 0.5 * (lo + hi); })();
+  const split = (p) => [0, -3 * Math.max(0, p), -3 * Math.max(0, -p)];   // p < 0: yellow (hard emulsion away), p > 0: magenta
+  const balanced = (p) => { const s = split(p); let lo = -4, hi = 4; for (let i = 0; i < 50; i++) { const e = 0.5 * (lo + hi); if (monoGrey(M, x0, s.map((v) => v + e)) > 50) lo = e; else hi = e; } const e = 0.5 * (lo + hi); return s.map((v) => v + e); };
+  const slope = (sh) => (L2D(monoGrey(M, x0 + 0.02, sh)) - L2D(monoGrey(M, x0 - 0.02, sh))) / 0.04;
+  const G = [1.25, 1.55, 1.95, 2.45, 3.05, 3.75], out = [];
+  for (let g2 = 0; g2 <= 10; g2++) {
+    const g = g2 / 2, i = Math.floor(g), t = g - i, target = i >= 5 ? G[5] : G[i] * Math.pow(G[i + 1] / G[i], t);
+    let lo = -1, hi = 1; for (let k = 0; k < 40; k++) { const p = 0.5 * (lo + hi); if (slope(balanced(p)) < target) lo = p; else hi = p; }
+    const s = balanced(0.5 * (lo + hi)), s0 = balanced(0);
+    out.push([g, +(s[1] - s0[1]).toFixed(4), +(s[2] - s0[2]).toFixed(4), +slope(s).toFixed(3)]);
+  }
+  return out;
+}
+
+export const AUTO_WHITE = 0.12, AUTO_BLACK = 1.95;   // print densities the printer aims the negative's 99th and 5th percentiles at
+// A darkroom printer's black-and-white print (GPU lab: MetalLab.swift autoPrint, the same rule): the negative's
+// densest highlights (hi, its 99th percentile) print just off the paper's white, at a reflection density of 0.12, and
+// the grade is the one that brings its thin shadows (lo, its 5th percentile) to 1.95, near the paper's black;
+// or, with a grade given, only the highlights are held.
+// grades: the paper's table (labpack papers.vc.grades: [grade, soft shift, hard shift, …]). Returns shifts for logG.
+export function autoPrintMono(M, logG, grades, hi, lo, { grade = null, gradeOffset = 0, white = AUTO_WHITE, black = AUTO_BLACK } = {}) {
+  const D = new Float64Array(NB), E = [0, 0, 0];
+  const expoOf = (d) => { negDensity(M, [d, 0, 0], 0, D); paperExposure(M, D, new Float64Array(NB), E); return [0, 1, 2].map((k) => Math.log10(Math.max(1e-30, E[k])) + logG[k]); };
+  const eHi = expoOf(hi), eLo = expoOf(lo);
+  const printD = (e, s, h) => { const silver = S.interpCurve(M.papLogE, M.papCurves[1], e[1] + s) + S.interpCurve(M.papLogE, M.papCurves[2], e[2] + h) + M.papBase[34];
+    return -Math.log10(M.surface + (1 - M.surface) * Math.pow(10, -silver)); };
+  const shifts = (g) => { g = Math.min(5, Math.max(0, g)); let a = grades[0], b = grades[grades.length - 1];
+    for (let i = 0; i < grades.length - 1; i++) if (g >= grades[i][0] && g <= grades[i + 1][0]) { a = grades[i]; b = grades[i + 1]; break; }
+    const t = b[0] > a[0] ? (g - a[0]) / (b[0] - a[0]) : 0; return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; };
+  const hold = (g) => { const [s, h] = shifts(g); let a = -2, b = 2; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (printD(eHi, s + m, h + m) < white) a = m; else b = m; } const m = (a + b) / 2; return [s + m, h + m]; };
+  let g = grade;
+  if (g === null) { let best = Infinity; for (let i = 0; i <= 50; i++) { const [s, h] = hold(i / 10), c = Math.abs(printD(eLo, s, h) - black); if (c < best) { best = c; g = i / 10; } } g += gradeOffset; }
+  const [s, h] = hold(g);
+  return { grade: Math.min(5, Math.max(0, g)), shift: [0, s, h] };
+}
+
 export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = SILVER_DENSITY, float = false }) {
   const img = float ? new Float32Array(W * H * 4) : new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
   const filt = filterDensity(M.lam, extraCC);

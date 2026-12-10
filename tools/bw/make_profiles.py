@@ -50,7 +50,7 @@ for k, (sk, base, warm, name, sheet) in FILMS.items():
 # about 2 (grade 2). Densities are the silver's, double pass; what the eye sees is that light plus the 0.45 % the
 # glossy surface reflects before it reaches the silver, which caps the black near 2.3.
 from scipy.stats import norm
-SG, ST, SC, HS, DMX, SURF = 1.25, 0.12, -1.0, 0.25, 3.6, 0.0045
+SG, ST, SC, HS, DMX, SURF = 1.45, 0.05, -0.7, 0.25, 3.6, 0.0045
 x = np.linspace(-3, 4, 256)
 def soft_e():
     u = SG * ST * np.logaddexp(0, (x - SC) / ST)
