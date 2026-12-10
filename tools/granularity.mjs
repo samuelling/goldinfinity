@@ -20,7 +20,7 @@ import { createDevelop, devFrac } from '../js/develop.js';
 export const APERTURE_UM2 = Math.PI * 24 * 24;
 
 // film: { pops, dyeYield, dyeCap, chem? }; A[k][i]: photons per µm² on record k at step i
-export function wedge(film, { lut, A, Texp, apertureUm2 = APERTURE_UM2, chem = film.chem || {} }) {
+export function wedge(film, { lut, A, Texp, apertureUm2 = APERTURE_UM2, chem = film.chem || {}, dt = 1 }) {   // dt: development time step, s
   const pops = populations(film), N = A[0].length;
   const Sarr = new Float32Array(N * 3 * NS), tmp = new Float64Array(NS);
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) {
@@ -28,7 +28,7 @@ export function wedge(film, { lut, A, Texp, apertureUm2 = APERTURE_UM2, chem = f
     for (let q = 0; q < NS; q++) Sarr[(i * 3 + k) * NS + q] = tmp[q];
   }
   const dv = createDevelop({ W: N, H: 1, S: Sarr, pxUm: 1000, film, cell: 1, diffusion: false, chem });
-  while (dv.t < dv.P.timeS - 1e-6) dv.step(Math.min(1, dv.P.timeS - dv.t));
+  while (dv.t < dv.P.timeS - 1e-6) dv.step(Math.min(dt, dv.P.timeS - dv.t));
   const out = dv.render({}), theta = dv.fields().theta, P = dv.P;
   const T = P.tempC + 273.15, T0 = 37.8 + 273.15, fogScale = Math.exp(-P.EaFogExtra / 8.314 * (1 / T - 1 / T0));
   const taus = [P.tau[0], P.tau[1], P.tau[2], P.tau[3] / fogScale];

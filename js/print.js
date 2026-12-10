@@ -14,6 +14,11 @@ export function prepPrintModel(filmProf, paperProf) {
   const d50 = lam.map((l) => S.planck(l, 5003));
   const cmf = lam.map((l) => [S.xbar(l), S.ybar(l), S.zbar(l)]);
   let n50 = 0; for (let i = 0; i < NB; i++) n50 += d50[i] * cmf[i][1];
+  // a black-and-white print has no dyes to balance its grey with: the eye takes the paper's white under this light
+  // as white (von Kries, in XYZ), so a neutral silver image looks neutral
+  const mono = !!(paperProf.raw && paperProf.raw.mono);
+  let Xw = 0, Zw = 0; for (let i = 0; i < NB; i++) { Xw += d50[i] * cmf[i][0]; Zw += d50[i] * cmf[i][2]; }
+  const adapt = mono ? [0.9642 / (Xw / n50), 1, 0.8249 / (Zw / n50)] : [1, 1, 1];
   // enlarger: 3200 K halogen lamp behind a heat-absorbing (KG3-like) filter
   const lamp = lam.map((l) => S.planck(l, 3200) * (l > 690 ? Math.exp(-(l - 690) / 18) : 1));
   return {
@@ -24,6 +29,9 @@ export function prepPrintModel(filmProf, paperProf) {
     papDye: [0, 1, 2].map((k) => lamIdx.map((i) => paperProf.dye[k][i])),
     papBase: lamIdx.map((i) => paperProf.base[i]),
     papLogE: paperProf.logE, papCurves: paperProf.curves,
+    // black-and-white paper (paper_vc.json): two silver emulsions in one coat, and a glossy surface that
+    // reflects a little light before it reaches the silver, which is what caps a print's black
+    mono, surface: (paperProf.raw && paperProf.raw.surface) || 0, adapt,
   };
 }
 
@@ -33,10 +41,12 @@ export function filterDensity(lam, { y = 0, m = 0, c = 0 }) {
   return lam.map((l) => (y * band(l, 380, 500) + m * band(l, 495, 590) + c * band(l, 585, 720)) / 100);
 }
 
+// what a print reflects at each wavelength for a spectral density D of its image (colour papers: s = 0)
+export function printReflectance(M, D, i) { return M.surface + (1 - M.surface) * Math.pow(10, -D); }
 function xyzFromSpectrum(M, trans, illum, norm) {
   let X = 0, Y = 0, Z = 0;
   for (let i = 0; i < NB; i++) { const e = illum[i] * trans[i]; X += e * M.cmf[i][0]; Y += e * M.cmf[i][1]; Z += e * M.cmf[i][2]; }
-  return [X / norm, Y / norm, Z / norm];
+  return [X / norm * M.adapt[0], Y / norm, Z / norm * M.adapt[2]];
 }
 function toSRGB8(xyz, out, o, gain = 1) {
   const rgb = S.xyzToLinSRGB(S.d50toD65(xyz));
@@ -73,7 +83,7 @@ function paperExposure(M, D, filt, out) {
 }
 function paperXYZ(M, pd) {
   const T = new Float64Array(NB);
-  for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -(pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]));
+  for (let i = 0; i < NB; i++) T[i] = printReflectance(M, pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]);
   return xyzFromSpectrum(M, T, M.d50, M.n50);
 }
 function labOf(xyz) { const wp = [0.9642, 1, 0.8249]; const f = (t) => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116; const fx = f(xyz[0] / wp[0]), fy = f(xyz[1] / wp[1]), fz = f(xyz[2] / wp[2]); return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]; }
@@ -102,6 +112,7 @@ export function neutralPaperDensities(M) {
 export function balancePrint(M, refDye, refAgD = 0) {
   const D = negDensity(M, refDye, refAgD, new Float64Array(NB));
   const E = paperExposure(M, D, new Float64Array(NB), [0, 0, 0]);
+  if (M.mono) return balanceMono(M, E);
   const nd = neutralPaperDensities(M);
   const logEt = [0, 1, 2].map((k) => invCurve(M.papLogE, M.papCurves[k], nd[k]));
   const logG = [0, 1, 2].map((k) => logEt[k] - Math.log10(E[k]));
@@ -115,6 +126,20 @@ export function balancePrint(M, refDye, refAgD = 0) {
   return { logG, pack };
 }
 
+// Black-and-white paper: its two emulsions get the same exposure on their own curves' scale (no filtration:
+// the paper's middle grade), and that exposure is the one that prints the reference as a mid-grey (L* 50).
+// Filtration (reprints) then moves one emulsion against the other, which is how the grade changes.
+export function monoGrey(M, x, shift = [0, 0, 0]) {
+  const pd = [0, 1, 2].map((k) => S.interpCurve(M.papLogE, M.papCurves[k], x + shift[k]));
+  return labOf(paperXYZ(M, pd))[0];
+}
+function balanceMono(M, E) {
+  let lo = M.papLogE[0], hi = M.papLogE[M.papLogE.length - 1];
+  for (let it = 0; it < 60; it++) { const m = 0.5 * (lo + hi); if (monoGrey(M, m) > 50) lo = m; else hi = m; }
+  const x = 0.5 * (lo + hi);
+  return { logG: [0, 1, 2].map((k) => x - Math.log10(Math.max(1e-30, E[k]))), pack: { y: 0, m: 0, c: 0 } };
+}
+
 export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC = { y: 0, m: 0, c: 0 }, bleach = true, silverDensity = SILVER_DENSITY, float = false }) {
   const img = float ? new Float32Array(W * H * 4) : new Uint8ClampedArray(W * H * 4), D = new Float64Array(NB), E = [0, 0, 0], dd = [0, 0, 0], pd = [0, 0, 0];
   const filt = filterDensity(M.lam, extraCC);
@@ -126,7 +151,7 @@ export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC
     negDensity(M, dd, agD, D);
     paperExposure(M, D, filt, E);
     for (let k = 0; k < 3; k++) pd[k] = S.interpCurve(M.papLogE, M.papCurves[k], Math.log10(Math.max(1e-30, E[k])) + logG[k] + off);
-    for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -(pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]));
+    for (let i = 0; i < NB; i++) T[i] = printReflectance(M, pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]);
     toSRGB8(xyzFromSpectrum(M, T, M.d50, M.n50), img, p * 4, 1.0);
   }
   return img;

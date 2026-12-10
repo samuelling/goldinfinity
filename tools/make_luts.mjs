@@ -16,11 +16,12 @@ import * as PR from '../js/print.js';
 
 const root = new URL('..', import.meta.url).pathname;
 const read = (f) => JSON.parse(fs.readFileSync(root + f));
-const lut = Float32Array.from(read('data/lut.json').data);
-const papers = { endura: S.prepareProfile(read('data/paper_portra_endura.json')), p2383: S.prepareProfile(read('data/paper_2383.json')) };
+const lutShared = Float32Array.from(read('data/lut.json').data);
+const papers = { endura: S.prepareProfile(read('data/paper_portra_endura.json')), p2383: S.prepareProfile(read('data/paper_2383.json')), vc: S.prepareProfile(read('data/paper_vc.json')) };
 // Super ∞ (motion-picture negatives): printed on 2383 print film, a Super 8 frame (5.79 mm), the remjet backing
 // keeps halation low; the tungsten stocks are previewed through the camera's daylight filter.
 const SUPER = { paper: 'p2383', frameUm: 5790, texp: 1 / 36, halation: [0.009, 0.0024, 0.0006] };
+function BW(h) { return { paper: 'vc', mono: true, halation: [h, h, h] }; }
 const STOCKS = [
   { key: 'gold200', name: 'G 200', calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json' },
   { key: 'ultramax400', name: 'G 400', calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json' },
@@ -28,6 +29,10 @@ const STOCKS = [
   { key: 'hl145', name: 'HL-145', calib: 'data/calib_hl145.json', prof: 'data/film_ultramax400.json' },
   { key: 'hliie', name: 'HL-IIE', calib: 'data/calib_hliie.json', prof: 'data/film_ultramax400.json' },
   { key: 'hl968', name: 'HL-968', calib: 'data/calib_hl968.json', prof: 'data/film_hl968.json' },
+  // black and white (tools/bw): one silver record, their own latent-image kinetics, printed on variable-contrast paper
+  { key: 'trix400', name: 'X 400', calib: 'data/calib_trix400.json', prof: 'data/film_trix400.json', ...BW(0.016) },
+  { key: 'plusx125', name: 'X 125', calib: 'data/calib_plusx125.json', prof: 'data/film_plusx125.json', ...BW(0.016) },
+  { key: 'tmax400', name: 'T 400', calib: 'data/calib_tmax400.json', prof: 'data/film_tmax400.json', ...BW(0.011) },
   { key: 'vision3_50d', name: 'S 50D', calib: 'data/calib_vision3_50d.json', prof: 'data/film_vision3_50d.json', ...SUPER },
   { key: 'vision3_200t', name: 'S 200T', calib: 'data/calib_vision3_200t.json', prof: 'data/film_vision3_200t.json', ...SUPER, filter: true },
   { key: 'vision3_500t', name: 'S 500T', calib: 'data/calib_vision3_500t.json', prof: 'data/film_vision3_500t.json', ...SUPER, filter: true },
@@ -38,6 +43,7 @@ const out = { size: N, pxRefUm: PX_REF, stocks: {} };
 
 for (const s of STOCKS) {
   const film = read(s.calib), prof = S.prepareProfile(read(s.prof));
+  const lut = film.kinetics ? Float32Array.from(read('data/' + film.kinetics).data) : lutShared;   // a film's own latent-image kinetics
   const M = PR.prepPrintModel(prof, papers[s.paper || 'endura']), pops = populations(film);
   const Mx = uplift(prof, T, s.filter ? daylightFilter() : null), Hmid = S.midgrayH(film.iso), texp = s.texp || 1 / 125;
   const lin = (v) => S.srgbDecode(v);
@@ -57,7 +63,7 @@ for (const s of STOCKS) {
   const r = dv.render({});
   const g = (cells - 1) * 3, bal = PR.balancePrint(M, [r.dye[g], r.dye[g + 1], r.dye[g + 2]], 0);
   const img = PR.renderPrint(M, r.dye, r.ag, cells, 1, { logG: bal.logG, float: true });
-  let cube = `TITLE "GoldInfinity ${s.name}"\n# ${s.paper === 'p2383' ? `Physically simulated motion-picture colour negative (${s.name}), ECN-2, printed on print film and projected` : `Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper`}.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
+  let cube = `TITLE "GoldInfinity ${s.name}"\n# ${s.mono ? `Physically simulated black-and-white negative (${s.name}), developed in metol–hydroquinone, printed on variable-contrast paper at grade 2` : s.paper === 'p2383' ? `Physically simulated motion-picture colour negative (${s.name}), ECN-2, printed on print film and projected` : `Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper`}.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
   const bytes = new Uint8Array(N * N * N * 4);
   for (let i = 0; i < N * N * N; i++) {
     cube += `${img[i * 4].toFixed(6)} ${img[i * 4 + 1].toFixed(6)} ${img[i * 4 + 2].toFixed(6)}\n`;
@@ -83,12 +89,13 @@ for (const s of STOCKS) {
     mean.push(m); sig.push(v.map((x) => Math.sqrt(x / (PW * PH))));
   }
   // σ in log10 exposure = σ_D / (dD/dlogE); capped where the curve is flat (toe)
+  if (s.mono) for (let i = 0; i < LE.length; i++) { sig[i] = [sig[i][0], sig[i][0], sig[i][0]]; mean[i] = [mean[i][0], mean[i][0], mean[i][0]]; }   // one silver record
   const sigLogE = LE.map((_, i) => [0, 1, 2].map((k) => {
     const a = Math.max(0, i - 1), b = Math.min(LE.length - 1, i + 1);
     const slope = Math.max(0.12, (mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));
     return +(sig[i][k] / slope).toFixed(4);
   }));
-  out.stocks[s.key] = { name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}) };
+  out.stocks[s.key] = { name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}), ...(s.mono ? { mono: true } : {}) };
   console.log(s.name, 'grey ramp', [0, 0.25, 0.5, 0.75, 1].map((v) => grey(v).join(',')).join(' | '));
   console.log('  grain σD at mid-grey', sig[5].map((x) => x.toFixed(4)).join(' '), ' σlogE', sigLogE[5].join(' '));
 }

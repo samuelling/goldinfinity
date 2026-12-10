@@ -42,6 +42,8 @@ export const AGITATION = {
   rotary: { base: 0.09, pulse: 0, every: 0, label: 'Rotary / continuous (lab standard)' },
   inversions: { base: 0.012, pulse: 0.22, every: 30, len: 5, label: '4 inversions every 30 s (small tank)' },
   stand: { base: 0.0035, pulse: 0, every: 0, label: 'Stand (no agitation)' },
+  // a big tank of rolls on a rack: lifted, tilted and drained once a minute (the black-and-white data sheets' "large tank")
+  largeTank: { base: 0.006, pulse: 0.16, every: 60, len: 10, label: 'Lift and drain once a minute (large tank)' },
 };
 
 // two-stage first-order kinetics: fraction of a grain class developed after θ
