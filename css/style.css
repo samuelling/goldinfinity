@@ -1,7 +1,8 @@
 :root {
-  --bg: #121110; --panel: #1b1a17; --panel2: #23211d; --line: #34312b;
-  --ink: #ece7dc; --muted: #9b958a; --gold: #e2b03c; --gold2: #f3cf72; --red: #c8553d;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  /* the app's look: black, one gold, white type, serif for names and buttons */
+  --bg: #000; --panel: #0f0f0f; --panel2: #1f1f1f; --line: #262626;
+  --ink: #fff; --muted: #9a9a9a; --gold: #f2bd38; --gold2: #f6cf6a; --red: #c8553d;
+  --serif: "New York", ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -10,7 +11,6 @@ html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4
 a { color: var(--gold2); }
 .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 18px 22px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand h1 { font-family: var(--serif); font-weight: 600; font-size: 30px; margin: 0; letter-spacing: 0.01em; }
-.brand h1::first-letter { color: var(--gold); }
 .tag { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
 .modes { display: flex; gap: 4px; background: var(--panel); padding: 3px; border-radius: 9px; border: 1px solid var(--line); }
 .mode { background: none; border: 0; color: var(--muted); padding: 6px 14px; border-radius: 7px; font: inherit; cursor: pointer; }
@@ -152,3 +152,72 @@ a.mode:hover { color: var(--ink); }
 .about-lab h3 { font-family: var(--serif); font-weight: 600; font-size: 18px; margin: 0 0 6px; }
 .about-lab h3::first-letter { color: var(--gold); }
 .about-lab p { color: var(--muted); font-size: 14px; margin: 0; }
+
+/* ---- the app's design: header, capsules, gold frame corners ---- */
+.top { align-items: center; border-bottom: 0; padding: 16px 22px 14px; }
+.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+.logo img { width: 48px; height: 48px; border-radius: 22.5%; display: block; box-shadow: 0 0 0 1px #2a2a2a; }
+.brand h1.wordmark { display: inline-block; background: var(--gold); color: #000; font: 700 22px/1 var(--serif); letter-spacing: 0.02em; padding: 9px 18px 8px; border-radius: 999px; margin: 0; }
+.brand .tag { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.brand { display: flex; flex-direction: column; }
+
+/* tabs: like GOLD ∞ / SUPER ∞ above the shutter, the selected one a gold capsule */
+.modes { background: none; border: 0; padding: 0; gap: 6px; align-items: center; }
+.mode { font: 700 15px var(--serif); letter-spacing: 0.02em; color: rgba(242,189,56,.6); padding: 8px 14px; border-radius: 999px; }
+.mode:hover { color: var(--gold); }
+.mode.on { background: var(--gold); color: #000; box-shadow: none; }
+a.mode { color: rgba(255,255,255,.7); background: #242424; }
+a.mode:hover { color: #fff; }
+
+/* steps in the back yard */
+.steps button { border: 0; background: #1f1f1f; color: #bdbdbd; font-family: var(--serif); font-weight: 700; }
+.steps button.on { background: var(--gold); color: #000; }
+.steps button.on b { background: #000; color: var(--gold); }
+
+/* panels */
+.panel, .card, .about-lab > div { background: var(--panel); border: 1px solid #1c1c1c; border-radius: 16px; }
+.panel h2, .card h3, .about-lab h3 { font-family: var(--serif); font-weight: 700; }
+.about-lab h3::first-letter { color: inherit; }
+.about-lab h3 { color: var(--gold); }
+.field > label { color: #bdbdbd; font-weight: 600; }
+
+/* segmented choices become capsules */
+.seg { gap: 6px; }
+.seg button, .seg button:first-child, .seg button:last-child { margin: 0; border: 0; border-radius: 999px; background: #1f1f1f; color: #e6e6e6; padding: 7px 13px; font: 600 13.5px system-ui, -apple-system, sans-serif; }
+.seg button:hover { background: #2a2a2a; }
+.seg button.on { background: var(--gold); color: #000; }
+.seg button.on .star { color: #000; }
+.viewtabs button { border: 0; border-radius: 999px; background: #1f1f1f; color: #e6e6e6; }
+.viewtabs button.on { background: var(--gold); color: #000; }
+#fthumbs .on { background: var(--gold); color: #000; }
+
+/* buttons: gold capsule, or a grey one */
+.go { border-radius: 999px; background: var(--gold); color: #000; font: 700 16px var(--serif); letter-spacing: 0.02em; padding: 12px 18px; }
+.ghost { border: 0; border-radius: 999px; background: #242424; color: #fff; font: 600 14px system-ui, -apple-system, sans-serif; padding: 10px 16px; }
+.ghost:hover { background: #2e2e2e; }
+.ghost:disabled { opacity: .4; cursor: default; }
+.ghost.sm { border-radius: 999px; }
+input[type=file]::file-selector-button { border: 0; border-radius: 999px; background: #242424; color: #fff; padding: 7px 14px; margin-right: 10px; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+
+/* the picture: black, with the viewfinder's gold frame-line corners */
+.frame { background: #000; border-radius: 0; box-shadow: none; overflow: visible; }
+.frame::after { content: ""; position: absolute; inset: -8px; pointer-events: none; z-index: 4;
+  --c: var(--gold); --a: 22px; --t: 2px;
+  background:
+    linear-gradient(var(--c), var(--c)) left top / var(--a) var(--t), linear-gradient(var(--c), var(--c)) left top / var(--t) var(--a),
+    linear-gradient(var(--c), var(--c)) right top / var(--a) var(--t), linear-gradient(var(--c), var(--c)) right top / var(--t) var(--a),
+    linear-gradient(var(--c), var(--c)) left bottom / var(--a) var(--t), linear-gradient(var(--c), var(--c)) left bottom / var(--t) var(--a),
+    linear-gradient(var(--c), var(--c)) right bottom / var(--a) var(--t), linear-gradient(var(--c), var(--c)) right bottom / var(--t) var(--a);
+  background-repeat: no-repeat; }
+.stage { padding: 8px; }
+.drop { border: 0; color: #bdbdbd; }
+.drop b { font: 700 20px var(--serif); color: #fff; display: inline-block; margin-bottom: 4px; }
+.drop.over { background: rgba(242,189,56,.08); }
+.caption { color: #8a8a8a; }
+.layout { gap: 26px; }
+
+/* the roll in the back yard: brown film base, as in the app */
+.strip { background-color: #2b1d12; }
+.foot { border-top: 1px solid #1a1a1a; color: #8a8a8a; }
+.foot span { font-family: var(--serif); font-weight: 700; color: var(--gold); }
+#loupe, #ploupe { box-shadow: 0 0 0 6px #1f1f1f, 0 0 0 7px var(--gold); }
