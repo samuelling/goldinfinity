@@ -18,6 +18,9 @@ const cfg = {
   ultramax400: { file: 'film_ultramax400.json', iso: 400, areas: [1.15, 0.45, 0.17], label: 'GI-400', pgi: 46 },
   gold200: { file: 'film_gold200.json', iso: 200, areas: [0.8, 0.32, 0.13], label: 'GI-200', pgi: 44 },
   ultramax800: { file: 'film_ultramax800.json', iso: 800, areas: [1.7, 0.65, 0.24], label: 'GI-800', pgi: 48, sgMax: 1.8 }, // its long straight line needs emulsions of wider latitude
+  // the MAX films of 2000–2001 (tools/build_sheet_film.py): MAX Zoom 800 (E-2452) and MAX 400 / MAX Versatility (E-2330)
+  maxzoom800: { file: 'film_maxzoom800.json', iso: 800, areas: [1.7, 0.65, 0.24], label: 'MZ-800', pgi: 48, sgMax: 1.8 },
+  maxv400: { file: 'film_maxv400.json', iso: 400, areas: [1.15, 0.45, 0.17], label: 'MX-400', pgi: 48 },
   // motion-picture negatives for Super ∞: developed in ECN-2 (3 min at 41.1 °C), exposed at about 1/50 s,
   // the tungsten stocks rated and measured under 3200 K; granularity from each stock's own rms curves
   vision3_50d: { file: 'film_vision3_50d.json', iso: 50, areas: [0.55, 0.22, 0.1], label: 'V3-50D', grainTable: V3_50D, sgMax: 1.8, ...motion(5500) },
