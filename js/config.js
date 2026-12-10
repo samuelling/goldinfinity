@@ -6,6 +6,7 @@ export const D = (p) => new URL('../' + p, import.meta.url).href;
 // Films for the grain-level simulation. The homages share G 400's spectral data where the patent
 // does not give its own (see tools/build_homages.mjs). `star` marks Hans G. Ling's films.
 export const STOCKS = {
+  gold100: { name: 'G 100', star: true, calib: D('data/calib_gold100.json'), prof: D('data/film_gold100.json'), note: 'G 100, ISO 100: the 100-speed Gold film (Kodak "GA"), last emulsion, curves taken from the vector graphics of data sheet E-7022 (2007).' },
   gold200: { name: 'G 200', calib: D('data/calib_gold200.json'), prof: D('data/film_gold200.json'), note: 'G 200, ISO 200: fitted to the published curves of Kodak Gold 200 (data sheet E-7022).' },
   ultramax400: { name: 'G 400', star: true, calib: D('data/calib_ultramax400.json'), prof: D('data/film_ultramax400.json'), note: 'G 400, ISO 400: the Gold 400 line (Kodak "GC", sold today as UltraMax 400), fitted to its data sheet curves (E-7023).' },
   ultramax800: { name: 'G 800', star: true, calib: D('data/calib_ultramax800.json'), prof: D('data/film_ultramax800.json'), note: 'G 800, ISO 800: the 800-speed Gold line, curves taken from the vector graphics of data sheet E-7024 (2007).' },

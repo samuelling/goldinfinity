@@ -23,6 +23,7 @@ const papers = { endura: S.prepareProfile(read('data/paper_portra_endura.json'))
 const SUPER = { paper: 'p2383', frameUm: 5790, texp: 1 / 36, halation: [0.009, 0.0024, 0.0006] };
 function BW(h) { return { paper: 'vc', mono: true, halation: [h, h, h] }; }
 const STOCKS = [
+  { key: 'gold100', name: 'G 100', calib: 'data/calib_gold100.json', prof: 'data/film_gold100.json' },
   { key: 'gold200', name: 'G 200', calib: 'data/calib_gold200.json', prof: 'data/film_gold200.json' },
   { key: 'ultramax400', name: 'G 400', calib: 'data/calib_ultramax400.json', prof: 'data/film_ultramax400.json' },
   { key: 'ultramax800', name: 'G 800', calib: 'data/calib_ultramax800.json', prof: 'data/film_ultramax800.json' },
