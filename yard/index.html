@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GOLD ∞ · the back yard</title>
+<meta name="description" content="Walk a sunlit back yard rendered by a spectral path tracer and shoot it on simulated colour negative film: exposure, C-41 development, printing and the grain, step by step.">
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>GOLD ∞</h1>
+    <p class="tag">The back yard: photons, silver and dye, simulated from the physics up</p>
+  </div>
+  <div class="modes" role="tablist">
+    <a class="mode" href="../">← The lab</a>
+    <button class="mode on" data-mode="guided" role="tab">Back yard</button>
+    <button class="mode" data-mode="workshop" role="tab">Workshop</button>
+  </div>
+</header>
+
+<main id="guided">
+  <nav class="steps" aria-label="Steps">
+    <button data-step="1" class="on"><b>1</b> Shoot</button>
+    <button data-step="2" disabled><b>2</b> Expose</button>
+    <button data-step="3" disabled><b>3</b> Develop</button>
+    <button data-step="4" disabled><b>4</b> Print</button>
+    <button data-step="5" disabled><b>5</b> Loupe</button>
+  </nav>
+
+  <div class="layout">
+    <section class="stage">
+      <div class="frame" id="frame">
+        <canvas id="gl" width="768" height="512" aria-label="Viewfinder"></canvas>
+        <canvas id="view" width="768" height="512" hidden></canvas>
+        <div class="overlay" id="overlay"></div>
+        <div class="vf" id="vf">
+          <div class="af" id="af"></div>
+          <div class="vfhint" id="vfhint">drag to look · WASD to walk · tap to focus</div>
+          <div class="joy" id="joy" hidden><i id="joyKnob"></i></div>
+          <button class="shutter" id="shutterBtn" aria-label="Take the picture"></button>
+          <div class="hold" id="hold" hidden>Hold still · gathering light <span id="holdN"></span></div>
+        </div>
+        <div class="busy" id="busy" hidden><div class="bar"><i id="busyBar"></i></div><span id="busyText"></span></div>
+      </div>
+      <div class="caption" id="caption"></div>
+      <div class="viewer" id="viewer" hidden><button class="ghost sm" id="closeViewer">Back to the yard</button><span id="viewerInfo"></span><button class="ghost sm" id="viewerSave">Save print</button></div>
+      <div class="viewtabs" id="viewtabs" hidden>
+        <button data-view="print" class="on">Print</button>
+        <button data-view="negative">Negative</button>
+        <button data-view="latent">Latent image</button>
+        <button data-view="scene">Scene</button>
+      </div>
+      <div class="roll" id="roll">
+        <div class="rollhead"><span id="rollCount">Roll · no pictures yet</span><span id="labStatus"></span><button class="ghost sm" id="newRoll" hidden>New roll</button></div>
+        <div class="strip" id="strip"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <!-- Step 1 -->
+      <div class="step" data-step="1">
+        <h2>Walk and shoot</h2>
+        <p class="lede">Drag the picture to look around. Walk with W A S D or the arrow keys (Q and E to crouch and stand), or the joystick on a phone. Tap to focus. The viewfinder is the spectral path tracer itself, so it sharpens while you hold still.</p>
+        <div class="field"><label>Light</label>
+          <div class="seg" id="lightPreset">
+            <button data-p="noon" class="on">Noon sun</button><button data-p="afternoon">Afternoon</button><button data-p="golden">Golden hour</button><button data-p="overcast">Overcast</button>
+          </div></div>
+        <div class="field"><label>Film</label>
+          <div class="seg" id="stock"><button data-s="gold200">G 200</button><button data-s="ultramax400" class="on">G 400<i class="star" title="Hans G. Ling&#39;s film">★</i></button><button data-s="ultramax800">G 800<i class="star" title="Hans G. Ling&#39;s film">★</i></button></div>
+          <small id="stockNote"></small></div>
+        <div class="field"><label>Lens</label>
+          <div class="seg" id="lens"><button data-f="0.028">28 mm</button><button data-f="0.035">35 mm</button><button data-f="0.05" class="on">50 mm</button><button data-f="0.085">85 mm</button></div></div>
+        <div class="field"><label for="fnum">Aperture <output id="fnumOut"></output></label><input type="range" id="fnum" min="0" max="7" step="1" value="5"></div>
+        <div class="field"><label for="comp">Exposure compensation <output id="compOut"></output></label><input type="range" id="comp" min="-3" max="3" step="0.33" value="0"></div>
+        <div class="meter"><div><span class="k">Focus</span><span id="focusOut" class="v"></span></div><div><span class="k">Meter</span><span id="liveMeter" class="v">…</span></div></div>
+        <div class="field"><label>After the shutter</label>
+          <div class="seg" id="procMode"><button data-m="lab" class="on">Lab (automatic)</button><button data-m="darkroom">Darkroom (step by step)</button></div>
+          <small id="procNote">Each frame is exposed at the meter reading, developed in standard C-41 and printed, while you keep walking.</small></div>
+        <button class="go" id="shoot">Take the picture</button>
+      </div>
+
+      <!-- Step 2 -->
+      <div class="step" data-step="2" hidden>
+        <h2>Expose the film</h2>
+        <p class="lede">The meter reads the scene's luminance. Opening the shutter turns irradiance into a count of photons absorbed by every grain, then runs the latent-image kinetics in each one.</p>
+        <div class="meter"><div><span class="k">Scene</span><span id="meterEV" class="v"></span></div><div><span class="k">Meter says</span><span id="meterSays" class="v"></span></div></div>
+        <div class="field"><label for="shutter">Shutter <output id="shutterOut"></output></label><input type="range" id="shutter" min="0" max="17" step="1" value="6"></div>
+        <div class="field"><small id="expComp"></small></div>
+        <button class="go" id="doExpose">Open the shutter</button>
+        <div class="readout" id="exposeReadout" hidden></div>
+        <button class="go" id="toDevelop" hidden>On to the darkroom</button>
+      </div>
+
+      <!-- Step 3 -->
+      <div class="step" data-step="3" hidden>
+        <h2>Develop (C-41)</h2>
+        <p class="lede">Developer diffuses into the gelatin. Grains carrying a latent image start developing first; their oxidised developer makes dye with that layer's coupler, for as long as the coupler lasts. Bromide and DIR inhibitors spread to their neighbours.</p>
+        <div class="field"><label>Process</label>
+          <div class="seg" id="devPreset"><button data-d="pull" >Pull −1</button><button data-d="std" class="on">Standard</button><button data-d="push1">Push +1</button><button data-d="push2">Push +2</button></div></div>
+        <div class="field"><label for="temp">Temperature <output id="tempOut"></output></label><input type="range" id="temp" min="30" max="45" step="0.1" value="37.8"></div>
+        <div class="field"><label for="dtime">Time <output id="dtimeOut"></output></label><input type="range" id="dtime" min="90" max="480" step="5" value="195"></div>
+        <div class="field"><label>Agitation</label>
+          <div class="seg" id="agit"><button data-a="rotary" class="on">Rotary</button><button data-a="inversions">Inversions</button><button data-a="stand">Stand</button></div></div>
+        <div class="field"><label>Developer</label>
+          <div class="seg" id="dilution"><button data-v="1" class="on">Fresh</button><button data-v="0.8">Tired</button><button data-v="0.6">Exhausted</button></div></div>
+        <div class="field"><label>Bleach</label>
+          <div class="seg" id="bleach"><button data-b="1" class="on">Bleach and fix</button><button data-b="0">Bleach bypass</button></div></div>
+        <button class="go" id="doDevelop">Develop</button>
+        <div class="readout" id="devReadout" hidden></div>
+        <button class="go" id="toPrint" hidden>Make a print</button>
+      </div>
+
+      <!-- Step 4 -->
+      <div class="step" data-step="4" hidden>
+        <h2>Print</h2>
+        <p class="lede">An enlarger's 3200 K lamp shines through dichroic filters and your negative onto colour paper. The printer balances on the chart's middle-grey patch, the way a lab would.</p>
+        <div class="field"><label>Balance on</label>
+          <div class="seg" id="printRef"><button data-r="gray" class="on">Grey patch</button><button data-r="integral">Whole frame</button></div></div>
+        <div class="meter"><div><span class="k">Filter pack</span><span id="packOut" class="v"></span></div></div>
+        <div class="field"><label for="pexp">Print exposure <output id="pexpOut"></output></label><input type="range" id="pexp" min="-1.5" max="1.5" step="0.1" value="0"></div>
+        <div class="field"><label for="ccY">Yellow <output id="ccYOut"></output></label><input type="range" id="ccY" min="-40" max="40" step="5" value="0"></div>
+        <div class="field"><label for="ccM">Magenta <output id="ccMOut"></output></label><input type="range" id="ccM" min="-40" max="40" step="5" value="0"></div>
+        <div class="row"><button class="go" id="doPrint">Expose the paper</button><button class="ghost" id="download">Save print</button></div>
+        <button class="go" id="toLoupe" hidden>Look through the loupe</button>
+      </div>
+
+      <!-- Step 5 -->
+      <div class="step" data-step="5" hidden>
+        <h2>Loupe</h2>
+        <p class="lede">Tap anywhere on the picture to see 110 µm of the negative at the scale of single grains.</p>
+        <div class="field"><label>Show</label>
+          <div class="seg" id="loupeView"><button data-l="dye" class="on">Dye clouds (finished)</button><button data-l="silver">Silver, one layer (before bleach)</button></div></div>
+        <div class="loupewrap"><canvas id="loupe" width="440" height="440"></canvas><div class="loupecap" id="loupeCap">Tap the picture.</div></div>
+        <p class="note">After bleach and fix there is no silver left in a colour negative: the "grain" you see is overlapping clouds of dye, one around each developed crystal.</p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<main id="workshop" hidden>
+  <div class="ws">
+    <section class="card wide">
+      <h3>Characteristic curves</h3>
+      <canvas id="chartHD" width="720" height="360"></canvas>
+      <p class="note">Thin lines: the datasheet curves the emulsion was calibrated against. Dashed: the calibrated grain model developed in standard C-41. Dots: densities measured on the step wedge in your own negative, against the exposure each patch received.</p>
+    </section>
+    <section class="card">
+      <h3>Reciprocity, grain by grain</h3>
+      <canvas id="chartRecip" width="460" height="300"></canvas>
+      <p class="note">Mean photons a grain must absorb for an even chance of a latent image, by exposure time. Long exposures lose atoms to re-ionisation; extremely short ones scatter electrons across too many sites.</p>
+    </section>
+    <section class="card">
+      <h3>Spectra</h3>
+      <canvas id="chartSpec" width="460" height="300"></canvas>
+      <p class="note">Solid: the film's three sensitivities. Dashed: its cyan, magenta and yellow dyes. Shaded: the daylight on the scene.</p>
+    </section>
+    <section class="card">
+      <h3>Latent-image kinetics</h3>
+      <div class="grid2" id="kinCtl"></div>
+      <div class="row"><button class="go" id="rebuildLUT">Rebuild grain kinetics</button><button class="ghost" id="resetLUT">Calibrated values</button></div>
+      <small>Changes apply to the next exposure. The film's calibration was made with the defaults.</small>
+    </section>
+    <section class="card">
+      <h3>Chemistry</h3>
+      <div class="grid2" id="chemCtl"></div>
+      <small>Changes apply to the next development.</small>
+    </section>
+    <section class="card">
+      <h3>Light inside the film</h3>
+      <div class="grid2" id="spreadCtl"></div>
+      <h3>Scene and render</h3>
+      <div class="grid2" id="sceneCtl"></div>
+    </section>
+    <section class="card wide">
+      <h3>Emulsion</h3>
+      <div id="popTable"></div>
+    </section>
+    <section class="card wide about">
+      <h3>How it works</h3>
+      <ol>
+        <li><b>Light.</b> A WebGL spectral path tracer carries four wavelengths per path. Sun and sky come from a black-body Sun and an atmosphere with Rayleigh and aerosol scattering, in absolute units (W m⁻² sr⁻¹ nm⁻¹). Each pixel accumulates ∫L(λ)·λ·s<sub>k</sub>(λ)dλ for the three colour records.</li>
+        <li><b>Exposure.</b> The camera equation (f-number, bellows, cos⁴ fall-off, lens transmission, shutter time) turns that into photons per µm² for each record. Light spreads by scattering (irradiation) and by reflection off the film base (halation).</li>
+        <li><b>Latent image.</b> Every grain draws its absorbed photons from a Poisson distribution. A Monte Carlo model of Gurney–Mott nucleation and growth (electron–hole recombination, unstable single atoms, dispersity) gives the chance that the grain ends with a full latent image, or a speck one or two atoms short.</li>
+        <li><b>Development.</b> Reaction–diffusion of developer, bromide and DIR inhibitor, with Arrhenius temperature dependence and agitation-controlled exchange with the bath. Grains start after an induction time set by their speck size, then reduce to silver; oxidised developer forms dye until the coupler runs out. Every sub-layer has its own coupler, and the fast layers are coated with less than their silver could use: a big grain alone in the shadows makes its full cloud of dye, but in the mid-tones the coupler, not the grains, sets the dye, so the picture's grain stays fine.</li>
+        <li><b>Calibration.</b> For the fast, medium and slow sub-layers of each record, the grains' size, sensitivity and silver, and the layer's coupler, were fitted so that a simulated step wedge reproduces the published characteristic curves (Kodak Gold 200, UltraMax 400 and Ultra Max 800; datasheet data via the spektrafilm project, CC BY-SA 4.0) and so that its granularity follows each film's Print Grain Index, split between the records and across densities the way Kodak's published rms granularity curves are (VISION3 500T, the one current Kodak colour negative with such curves). The curves alone cannot tell a few big grains from many small ones; the grain can.</li>
+        <li><b>Print.</b> Spectral: enlarger lamp × dichroic filters × negative transmittance × paper sensitivity; the paper's curves give its dye amounts, viewed by reflection under D50.</li>
+      </ol>
+    </section>
+  </div>
+</main>
+
+<footer class="foot"><span>GOLD ∞</span> is dedicated to Hans G. Ling (1938–2022), Kodak chemist. · <a href="../privacy.html">privacy</a> · <a href="https://github.com/samuelling/goldinfinity">source</a> · film and paper data: <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> (CC BY-SA 4.0)</footer>
+<script type="module" src="../js/app.js"></script>
+</body>
+</html>

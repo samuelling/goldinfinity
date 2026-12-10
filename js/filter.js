@@ -5,14 +5,15 @@
 // Camera RAW files are decoded in the browser by LibRaw (WebAssembly, in a worker) to linear
 // light, so highlights the camera kept above white stay above white until the film decides.
 
+import { decodeRaw, shrink, rawGain, isRaw, isPhoto } from './raw.js';
+import { D } from './config.js';
+
 const $ = (id) => document.getElementById(id);
 let gl = null, progs = {}, data = null, files = [], cur = -1;
 const st = { stock: 'ultramax400', exp: 0, grain: 1, halation: true, strength: 1, seed: Math.random() * 1000, showOrig: false, split: 0.5 };
 let srcTex = null, lutTexs = {}, haloTex = [null, null], haloFb = [null, null], W = 0, H = 0, HW = 0, HH = 0;
 // the picture on the GPU: an sRGB photo (8-bit, display-encoded), or a RAW decoded to linear light (half float)
 let srcLinear = false, srcClip = 1;
-export const RAW_EXT = /\.(dng|cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|rwl|pef|srw|3fr|fff|iiq|erf|mef|mos|mrw|x3f|kdc|dcr|raw)$/i;
-const isPhoto = (f) => f.type.startsWith('image/') || RAW_EXT.test(f.name);
 
 const VS = `#version 300 es
 in vec2 p; out vec2 uv; void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
@@ -110,17 +111,6 @@ function render() {
   });
 }
 
-// RAW: LibRaw (loaded the first time a RAW is opened) demosaics with the camera's white balance and
-// colour matrix into linear sRGB primaries, 16 bits, no brightening and no tone curve.
-let libraw = null;
-async function decodeRaw(f) {
-  if (!libraw) { const { default: LibRaw } = await import('./vendor/libraw/index.js'); libraw = new LibRaw(); }
-  await libraw.open(new Uint8Array(await f.arrayBuffer()),
-    { outputBps: 16, gamm: [1, 1], noAutoBright: true, useCameraWb: true, outputColor: 1, userQual: 3, highlight: 0 });
-  const img = await libraw.imageData();
-  if (!img || img.colors !== 3 || img.bits !== 16) throw new Error('unexpected RAW output');
-  return img; // { width, height, data: Uint16Array RGB }
-}
 // float → IEEE half bits
 const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 function half(v) {
@@ -132,22 +122,9 @@ function half(v) {
 // 1 % of the picture reaches white, but nothing is clipped: the brightest 1 % (and anything the sensor
 // held beyond it) stays above 1.0, and lowering Exposure brings it back. The gain is capped at 16×.
 function rawTexture(img, maxSide) {
-  let { width: w, height: h, data: d } = img, k = 1;
-  while (Math.max(w, h) / k > maxSide) k++;
-  if (k > 1) { // box-average down to fit the GPU
-    const W2 = Math.floor(w / k), H2 = Math.floor(h / k), out = new Uint16Array(W2 * H2 * 3), n = k * k;
-    for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) for (let c = 0; c < 3; c++) {
-      let a = 0; for (let j = 0; j < k; j++) { const r = ((y * k + j) * w + x * k) * 3 + c; for (let i = 0; i < k; i++) a += d[r + i * 3]; }
-      out[(y * W2 + x) * 3 + c] = a / n;
-    }
-    d = out; w = W2; h = H2;
-  }
-  const hist = new Uint32Array(4096);
-  for (let i = 0; i < d.length; i += 3) hist[Math.max(d[i], d[i + 1], d[i + 2]) >> 4]++;
-  let acc = 0, b = 4095; const lim = 0.01 * (d.length / 3);
-  for (; b > 0; b--) { acc += hist[b]; if (acc > lim) break; }
-  const gain = Math.min(16, 4095 / Math.max(b, 1)), table = new Uint16Array(65536);
-  for (let v = 0; v < 65536; v++) table[v] = half(v / 65535 * gain);
+  const sm = shrink(img, maxSide), { width: w, height: h, data: d } = sm;
+  const g = rawGain(d), gain = g * 65535, table = new Uint16Array(65536);
+  for (let v = 0; v < 65536; v++) table[v] = half(v * g);
   const px = new Uint16Array(d.length);
   for (let i = 0; i < d.length; i++) px[i] = table[d[i]];
   const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -158,7 +135,7 @@ function rawTexture(img, maxSide) {
 }
 
 async function openFile(i) {
-  cur = i; const f = files[i], raw = RAW_EXT.test(f.name) && !f.type.startsWith('image/jpeg');
+  cur = i; const f = files[i], raw = isRaw(f);
   const max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 8192);
   let srcW, srcH, sc = 1;
   if (srcTex) { gl.deleteTexture(srcTex); srcTex = null; }
@@ -189,7 +166,7 @@ async function openFile(i) {
     if (!haloFb[k]) haloFb[k] = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, haloFb[k]); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, haloTex[k], 0);
   }
-  $('fdrop').hidden = true; $('fsave').disabled = false; $('fsaveall').hidden = files.length < 2; placeSplit();
+  $('fdrop').hidden = true; $('fsave').disabled = false; if ($('fgrainbygrain')) $('fgrainbygrain').disabled = false; $('fsaveall').hidden = files.length < 2; placeSplit();
   $('finfo').textContent = `${f.name}${raw ? ' · RAW' : ''} · ${srcW} × ${srcH}${sc < 1 ? ` (filtered at ${W} × ${H})` : ''}`;
   renderThumbs(); render();
   return true;
@@ -257,6 +234,9 @@ function placeSplit() {
 }
 function seg(id, attr, fn) { $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of $(id).children) x.classList.toggle('on', x === b); fn(b.dataset[attr]); }); }
 
+export function currentFile() { return cur >= 0 ? files[cur] : null; }
+export function currentStock() { return st.stock; }
+
 export async function initFilter() {
   gl = $('fcanvas').getContext('webgl2', { preserveDrawingBuffer: true, premultipliedAlpha: false });
   if (!gl) { $('finfo').textContent = 'This browser has no WebGL2.'; return; }
@@ -265,7 +245,7 @@ export async function initFilter() {
   quad = gl.createVertexArray(); gl.bindVertexArray(quad);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   for (const p of Object.values(progs)) { const l = gl.getAttribLocation(p, 'p'); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 0, 0); }
-  data = await fetch('data/filters.json').then((r) => r.json());
+  data = await fetch(D('data/filters.json')).then((r) => r.json());
   $('ffile').addEventListener('change', (e) => { files = [...e.target.files].filter(isPhoto); if (files.length) openFile(0); });
   const fr = $('fframe');
   fr.addEventListener('dragover', (e) => { e.preventDefault(); $('fdrop').classList.add('over'); });
