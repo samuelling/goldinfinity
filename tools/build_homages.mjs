@@ -129,5 +129,7 @@ function buildIIE() {
   fs.writeFileSync(root + 'data/calib_hliie.json', JSON.stringify(film));
   console.log('HL-IIE: green gamma ratio', base.ratio.toFixed(2), '->', fin.ratio.toFixed(2), '(target', target.toFixed(2) + ')', 'neutral gammas', fin.gN.map((v) => v.toFixed(3)).join(' '), 'vs', base.gN.map((v) => v.toFixed(3)).join(' '), 'chem', JSON.stringify(film.chem));
 }
-build145();
+// HL-145 is now built by tools/patent/build_hl145.mjs (dye side from the patent's couplers, fitted to the data sheet's
+// curves and grain); `node tools/build_homages.mjs 145` rebuilds the first version instead.
+if (process.argv[2] === '145') build145();
 buildIIE();

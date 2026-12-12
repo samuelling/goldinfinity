@@ -46,4 +46,17 @@ What it shows about the model, not yet fixed:
   coupler molecule). The model's inhibitor changes a wedge by about 1 %, and its coupler is used first come, first
   served across a layer, not locally around each grain. Those are the two places to work on.
 
-The recipe films are not in `config.js` or the app.
+## HL-145
+
+`config.js` and the app already had a film on this recipe: HL-145 (`tools/build_homages.mjs`), fitted to the modelled
+G 400 with its grain left to fall where it would. Measured against the data sheet it stood at 0.010 D rms on the curves,
+with grain equal to a Print Grain Index of 63 / 48 / 49 (red, green, blue) against the sheet's 46.
+
+`build_hl145.mjs` rebuilds it: the same grains and silver, each layer's most dye from its image coupler's moles (one
+scale per record on the dyes' absorption: 0.44, 0.70, 0.72 of the textbook values), one dye yield per record, and the
+data sheet's curves and grain as the target. Result: 0.015 D rms, grain 50 / 49 / 48. Two things tried and reported
+as they came out: counting the masking couplers as image dye made the curves worse (0.019), so they are left out; and
+letting each layer's own DIR couplers cut its dye yield did nothing in the red and blue records (the fit turns it off)
+and a little in the green. The engine's inhibitor is unchanged.
+
+    ROUNDS=5 ITERS=500 W_GRAIN=0.15 node tools/patent/build_hl145.mjs ref write
