@@ -114,3 +114,19 @@ What it shows:
   recipe was found; the 2000 recipe matches GM 400's date and description but not its curves in this model.
 - The two motion-picture recipes are not fitted (the tool has no tungsten or ECN-2 path). No recipe was found for
   the black-and-white films or for VISION3 50D.
+
+## G 200 rebuilt on the 1999 recipe (12 Dec 2026)
+
+`build_recipe_film.mjs mlA99 gold200 write` replaces `data/calib_gold200.json`: the grains, silver and image couplers
+of US 6,319,660 format ML-A as printed, fitted to the Gold 200 sheet (E-7022) and its PGI of 44. The sheet-fitted
+calibration it starts from is kept in `tools/patent/base/calib_gold200_sheetfit.json`.
+
+- Curves 0.008 D rms (0.009 / 0.008 / 0.006; the sheet fit had 0.005); grain as PGI 44.7 / 44.6 / 43.6.
+- Fitted: the light each speed class absorbs and its spread, a density per gram of coupler per record (2.45 / 5.00 /
+  3.14), and each layer's dye yield. The couplers' molar masses were not worked out for this patent, so dye capacity
+  goes by weight, a step short of HL-145.
+- A first version with one yield per record and the DIR-coupler term of HL-145 fitted to 0.013 D and crossed the grey
+  scale (192,192,201 at three-quarter tone); a yield per layer removes that.
+- Viewfinder grey scale now 37,33,35 | 135,135,135 | 194,194,199 | 220,217,222 (was 39,37,38 | 138,136,136 |
+  199,200,203 | 220,219,223); the table differs from the old one by 3.2 of 255 on average, 25 at most.
+- Starred: Sam's family recalls Hans G. Ling working on Gold 200. He is not an inventor on US 6,319,660.

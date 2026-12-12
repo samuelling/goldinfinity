@@ -24,7 +24,8 @@ export const RECIPES = {
     G: { slow: { em: [[0.54, 0.091, 0.194], [0.52, 0.085, 0.559]], coupler: 0.215 }, mid: { em: [[1.3, 0.113, 0.430], [0.54, 0.091, 0.172]], coupler: 0.081 }, fast: { em: [[1.8, 0.127, 0.689]], coupler: 0.048 } },
     B: { mid: { em: [[0.50, 0.085, 0.1433], [0.60, null, 0.1433], [0.68, null, 0.1433]], coupler: 0.914 }, fast: { em: [[3.1, 0.137, 0.396], [0.95, null, 0.47]], coupler: 0.346 } } },
   // US 6,319,660 (Allway et al.; filed 21 Jul 1999), format ML-A (sample ML-A-1): the slowest of its three formats
-  mlA99: { src: 'US 6,319,660 ML-A (filed Jul 1999)', iso: 100,
+  // dir: each layer's DIR couplers (g/m²), [fast, mid, slow], for build_recipe_film.mjs
+  mlA99: { src: 'US 6,319,660 ML-A (filed Jul 1999)', iso: 200, dir: { R: [0.027, 0.019, 0.027], G: [0.015, 0.043, 0.011], B: [0.076, 0.108, 0] },
     R: { slow: { em: [[0.66, 0.12, 0.302], [0.55, 0.08, 0.464]], coupler: 0.535 }, mid: { em: [[1.22, 0.11, 0.194], [1.07, 0.11, 0.238]], coupler: 0.171 }, fast: { em: [[1.33, 0.12, 0.594]], coupler: 0.184 } },
     G: { slow: { em: [[0.81, 0.12, 0.346], [0.55, 0.08, 0.130]], coupler: 0.270 }, mid: { em: [[1.22, 0.11, 0.248], [1.07, 0.11, 0.248]], coupler: 0.124 }, fast: { em: [[1.33, 0.12, 0.486]], coupler: 0.076 } },
     B: { mid: { em: [[0.55, 0.08, 0.270], [0.77, 0.14, 0.248], [1.25, 0.14, 0.400]], coupler: 1.08 }, fast: { em: [[1.25, 0.14, 0.108], [2.67, 0.13, 0.378]], coupler: 0.238 } } },
