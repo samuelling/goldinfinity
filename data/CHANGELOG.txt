@@ -18,3 +18,7 @@ Changes to spektrafilm profiles used in GoldInfinity
             kodak_vision3_500t and kodak_2383 (spektrafilm), same fields as above,
             values unchanged. calib_vision3_*.json fitted to them in ECN-2, with
             granularity targets digitised from the VISION3 brochures' rms curves.
+2026-12-12  paper_ektacolor_edge.json: subset of kodak_ektacolor_edge (spektrafilm
+            v0.3.2), same fields as above, values unchanged. The colour negatives
+            now print on it (js/lab.js, js/app.js, tools/make_luts.mjs) in place of
+            paper_portra_endura.json, which is kept for reference.

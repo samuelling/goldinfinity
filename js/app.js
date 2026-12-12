@@ -652,7 +652,7 @@ function wire() {
 
 async function main() {
   try {
-    const [lutJ, paper] = await Promise.all([loadJSON(D('data/lut.json')), loadJSON(D('data/paper_portra_endura.json'))]);
+    const [lutJ, paper] = await Promise.all([loadJSON(D('data/lut.json')), loadJSON(D('data/paper_ektacolor_edge.json'))]);
     data.lut = Float32Array.from(lutJ.data); data.lutCalibrated = data.lut; data.paperRaw = paper;
     await loadStock(st.stock);
     tracer = createTracer($('gl'), W, H);

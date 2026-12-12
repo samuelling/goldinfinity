@@ -17,7 +17,8 @@ import * as PR from '../js/print.js';
 const root = new URL('..', import.meta.url).pathname;
 const read = (f) => JSON.parse(fs.readFileSync(root + f));
 const lutShared = Float32Array.from(read('data/lut.json').data);
-const papers = { endura: S.prepareProfile(read('data/paper_portra_endura.json')), p2383: S.prepareProfile(read('data/paper_2383.json')), vc: S.prepareProfile(read('data/paper_vc.json')) };
+// colour negatives print on the consumer paper they were made for (Ektacolor Edge); until 12 Dec 2026 it was Portra Endura, a softer portrait paper
+const papers = { edge: S.prepareProfile(read('data/paper_ektacolor_edge.json')), p2383: S.prepareProfile(read('data/paper_2383.json')), vc: S.prepareProfile(read('data/paper_vc.json')) };
 // Super ∞ (motion-picture negatives): printed on 2383 print film, a Super 8 frame (5.79 mm), the remjet backing
 // keeps halation low; the tungsten stocks are previewed through the camera's daylight filter.
 const SUPER = { paper: 'p2383', frameUm: 5790, texp: 1 / 36, halation: [0.009, 0.0024, 0.0006] };
@@ -47,7 +48,7 @@ const out = { size: N, pxRefUm: PX_REF, stocks: {} };
 for (const s of STOCKS) {
   const film = read(s.calib), prof = S.prepareProfile(read(s.prof));
   const lut = film.kinetics ? Float32Array.from(read('data/' + film.kinetics).data) : lutShared;   // a film's own latent-image kinetics
-  const M = PR.prepPrintModel(prof, papers[s.paper || 'endura']), pops = populations(film);
+  const M = PR.prepPrintModel(prof, papers[s.paper || 'edge']), pops = populations(film);
   const Mx = uplift(prof, T, s.filter ? daylightFilter() : null), Hmid = S.midgrayH(film.iso), texp = s.texp || 1 / 125;
   const lin = (v) => S.srgbDecode(v);
   const cells = N * N * N + 3, Sarr = new Float32Array(cells * 3 * NS), tmp = new Float64Array(NS);

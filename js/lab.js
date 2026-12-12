@@ -12,7 +12,7 @@ function showError(msg) { const d = document.createElement('div'); d.className =
 
 // the grain-level simulation's shared tables, fetched the first time they are needed
 function sim() {
-  if (!simData) simData = Promise.all([fetch(D('data/lut.json')).then((r) => r.json()), fetch(D('data/paper_portra_endura.json')).then((r) => r.json())])
+  if (!simData) simData = Promise.all([fetch(D('data/lut.json')).then((r) => r.json()), fetch(D('data/paper_ektacolor_edge.json')).then((r) => r.json())])
     .then(([lut, paper]) => { cfg.lut = Float32Array.from(lut.data); cfg.paper = paper; return cfg; });
   return simData;
 }
