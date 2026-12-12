@@ -60,3 +60,57 @@ letting each layer's own DIR couplers cut its dye yield did nothing in the red a
 and a little in the green. The engine's inhibitor is unchanged.
 
     ROUNDS=5 ITERS=500 W_GRAIN=0.15 node tools/patent/build_hl145.mjs ref write
+
+## Other Kodak recipes, and which data sheet each could belong to (12 Dec 2026)
+
+`recipe_test.mjs` holds every complete multilayer recipe found so far in Kodak patents (grain diameter × thickness
+and silver for every emulsion, image coupler per layer) and fits each to a data sheet the same way: grains and silver
+as printed; each layer's light efficiency, its spread, its dye per silver and one coupler-to-density scale per record
+fitted; Print Grain Index weighted 0.06. Results are in `tests/`. Patents were read from the USPTO's page images
+(OCR, tables checked by eye).
+
+| recipe | patent, filed | what the patent says it is | red / green / blue silver (g/m²) |
+| --- | --- | --- | --- |
+| `singer95` | US 5,563,026 ML-1 (Singer), Apr 1995 | sibling US 5,723,263: "an ISO 200 speed multilayer film" | 1.50 / 2.04 / 1.30 |
+| `ref145`, `ex7_145` | US 5,763,145 (Ling), Nov 1996 | (see above) | 2.86 / 2.93 / 1.71 |
+| `mlA99` | US 6,319,660 ML-A, Jul 1999 | slowest of three formats; fast grains 1.33 µm | 1.79 / 1.46 / 1.40 |
+| `mlB99` | US 6,319,660 ML-B, Jul 1999 | fastest C-41 format; fast grains 4 µm | 3.05 / 3.14 / 2.03 |
+| `sl2000` | US 6,316,174 = 6,447,986 Ex. 5 (Sawyer & Lunt), Aug 2000 | sold as ISO 400, measures 535; lower slope, more latitude; five emulsions per record | 2.20 / 1.87 / 1.51 |
+| `link03` | US 6,787,297 sample 4-1 (Link, Harrison et al.), May 2003 | green speed 393; dye-layered fast green emulsion | 3.06 / 2.33 / 1.98 |
+| `singer05` | US 7,175,975 ML-1 (Singer), Aug 2005 | C-41; the 2000 recipe's emulsions, rearranged | 1.88 / 1.94 / 1.85 |
+| not fitted | US 6,815,153 sample 100 (Friday et al.), Jan 2003 | Rem-Jet, ECN-2, tungsten, "high speed"; claims ISO 800 or more | 2.80 / 2.50 / 2.76 |
+| not fitted | US 7,632,632 CML-1 (Zengerle et al.), Jun 2008 | Rem-Jet, ECN-2; fast red 1.64 µm, fast blue 3.51 × 0.25 µm; green silver not printed | 2.30 / ? / 2.10 |
+
+Readings that are not as printed: `singer95` prints its fast cyan silver as 0.086 (`singer95b` reads it as 0.861);
+`link03` gives its fast yellow emulsion as octahedral, 9.7 % iodide, with no size, and `singer05` prints "5 micron":
+both use 1.22 µm, the 9.7 % iodide 3-D emulsion of the 2000 recipe.
+
+Fits (curves rms to +2.2 log H; grain as the PGI the predicted granularity corresponds to, R/G/B):
+
+| data sheet (PGI) | recipe | curves (D) | grain |
+| --- | --- | --- | --- |
+| G 200, E-7022 (44) | `mlA99` | 0.006 | 45/45/44 |
+| | `singer95b` / `singer95` | 0.012 / 0.028 | 56/44/45 / 59/44/44 |
+| | `ref145` | 0.013 | 47/44/44 |
+| G 400, E-7023 (46) | `ref145` | 0.014 | 48/47/48 |
+| | `sl2000` | 0.013 | 53/47/48 |
+| | `singer05` | 0.014 | 52/52/47 |
+| | `link03` | 0.017 | 62/51/51 |
+| | `mlA99` (wrong speed, as a control) | 0.010 | 48/48/48 |
+| GM 400, E-2330 (48) | `sl2000` / `ref145` / `singer05` | 0.031 / 0.032 / 0.032 | 67/57/61 / 60/57/56 / 65/64/58 |
+| | `link03` | 0.061 | 61/60/59 |
+| G 100, E-7022 (42) | `mlA99` / `ref145` / `singer95b` | 0.032 / 0.044 / 0.046 | 52/52/52 / 55/49/52 / 62/48/53 |
+| G 800, E-7024 (48) | `mlB99` / `link03` / `ex7_145` | 0.027 / 0.034 / 0.040 | 75/66/58 / 71/60/61 / 64/58/57 |
+| MZ 800, E-2452 (48) | `sl2000` / `ex7_145` / `mlB99` | 0.030 / 0.039 / 0.043 | 68/58/62 / 65/60/59 / 73/69/62 |
+
+What it shows:
+
+- G 200 has a recipe: `mlA99` fits its sheet to 0.006 D with grain within a point of the sheet's.
+- G 400: four recipes fit the curves to 0.013–0.017 D; the 1996 one (already HL-145) is nearest on grain.
+- The test can rule a recipe out but not pick one: the ISO 200 recipe also fits the G 400 sheet, by running its
+  light efficiency at the allowed ceiling (0.16). `mlA99` on G 200 and `ref145` on G 400 need the same efficiencies
+  (fast 0.06–0.10, mid 0.02–0.03, slow 0.004–0.007), which is the consistent pairing. Dates carry more weight than fit.
+- GM 400, G 100, G 800 and MZ 800: no recipe found fits (0.03 D or worse, grain 6 to 27 PGI units coarse). No ISO 100
+  recipe was found; the 2000 recipe matches GM 400's date and description but not its curves in this model.
+- The two motion-picture recipes are not fitted (the tool has no tungsten or ECN-2 path). No recipe was found for
+  the black-and-white films or for VISION3 50D.
