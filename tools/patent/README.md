@@ -130,3 +130,25 @@ calibration it starts from is kept in `tools/patent/base/calib_gold200_sheetfit.
 - Viewfinder grey scale now 37,33,35 | 135,135,135 | 194,194,199 | 220,217,222 (was 39,37,38 | 138,136,136 |
   199,200,203 | 220,219,223); the table differs from the old one by 3.2 of 255 on average, 25 at most.
 - Starred: Sam's family recalls Hans G. Ling working on Gold 200. He is not an inventor on US 6,319,660.
+
+## Dev films: the recipes with nothing fitted (12 Dec 2026)
+
+`build_raw_films.mjs write` makes `data/calib_raw_*.json` for six recipes (`ref145`, `mlA99`, `sl2000`, `link03`,
+`singer05`, `mlB99`) with one set of constants and no data sheet in the loop: every grain the same light
+efficiency (0.0015) and spread (0.5); all the dye the chemistry allows per silver (cyan four-equivalent, magenta and
+yellow two); each layer's most dye from its coupler's weight at 5.0 / 5.3 / 2.8 density per g/m² (textbook molar
+absorptions, the molar masses of US 5,763,145's couplers). The efficiency is the one number set: so the 1996
+recipe's green record matches E-7023 at mid-grey. Spectral data still comes from the nearest data sheet.
+
+| film | density at mid-grey R/G/B (sheet) | slope (sheet) | grain as PGI (sheet) |
+| --- | --- | --- | --- |
+| HL-145 raw | 0.13 / 0.76 / 0.06 (0.72 / 0.76 / 0.77) | 0.79 / 1.16 / 0.71 (0.52 / 0.49 / 0.54) | 92 / 100 / 69 (46) |
+| G 200 raw | 0.11 / 0.32 / 0.31 (0.72 / 0.73 / 0.81) | 0.75 / 0.87 / 0.79 (0.54 / 0.50 / 0.57) | 81 / 84 / 61 (44) |
+| P-2000 raw | 0.54 / 0.28 / 0.17 (0.75 / 0.78 / 0.86) | 0.89 / 0.53 / 0.64 (0.56 / 0.57 / 0.64) | 99 / 73 / 64 (48) |
+| P-2003 raw | 0.60 / 0.40 / 0.12 (0.72 / 0.76 / 0.77) | 0.92 / 0.52 / 0.90 (0.52 / 0.49 / 0.54) | 98 / 85 / 76 (46) |
+| P-2005 raw | 0.20 / 0.39 / 0.29 (0.72 / 0.76 / 0.77) | 0.37 / 0.73 / 0.68 (0.52 / 0.49 / 0.54) | 75 / 92 / 63 (46) |
+| P-1999 raw | 0.59 / 0.62 / 0.08 (0.61 / 0.69 / 0.71) | 1.06 / 0.65 / 0.49 (0.50 / 0.53 / 0.58) | 110 / 90 / 65 (48) |
+
+The records are one to three stops apart in speed, most slopes are well over the sheets', and grain is 15 to 60 PGI
+units coarse: with full stoichiometric dye, few grains make the density. In `filters.json` they carry `dev: true`;
+the app offers them only with Dev films on. The website does not list them.

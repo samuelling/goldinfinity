@@ -33,6 +33,13 @@ const STOCKS = [
   { key: 'hl145', name: 'HL-145', calib: 'data/calib_hl145.json', prof: 'data/film_ultramax400.json' },
   { key: 'hliie', name: 'HL-IIE', calib: 'data/calib_hliie.json', prof: 'data/film_ultramax400.json' },
   { key: 'hl968', name: 'HL-968', calib: 'data/calib_hl968.json', prof: 'data/film_hl968.json' },
+  // the recipes with nothing fitted (tools/patent/build_raw_films.mjs): shown in the app only with Dev films on
+  { key: 'raw_hl145', name: 'HL-145 raw', calib: 'data/calib_raw_hl145.json', prof: 'data/film_ultramax400.json', dev: true },
+  { key: 'raw_gold200', name: 'G 200 raw', calib: 'data/calib_raw_gold200.json', prof: 'data/film_gold200.json', dev: true },
+  { key: 'raw_p2000', name: 'P-2000 raw', calib: 'data/calib_raw_p2000.json', prof: 'data/film_maxv400.json', dev: true },
+  { key: 'raw_p2003', name: 'P-2003 raw', calib: 'data/calib_raw_p2003.json', prof: 'data/film_ultramax400.json', dev: true },
+  { key: 'raw_p2005', name: 'P-2005 raw', calib: 'data/calib_raw_p2005.json', prof: 'data/film_ultramax400.json', dev: true },
+  { key: 'raw_p1999', name: 'P-1999 raw', calib: 'data/calib_raw_p1999.json', prof: 'data/film_ultramax800.json', dev: true },
   // black and white (tools/bw): one silver record, their own latent-image kinetics, printed on variable-contrast paper
   { key: 'trix400', name: 'X 400', calib: 'data/calib_trix400.json', prof: 'data/film_trix400.json', ...BW(0.016) },
   { key: 'plusx125', name: 'X 125', calib: 'data/calib_plusx125.json', prof: 'data/film_plusx125.json', ...BW(0.016) },
@@ -105,7 +112,7 @@ for (const s of STOCKS) {
     const slope = Math.max(0.12, (mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));
     return +(sig[i][k] / slope).toFixed(4);
   }));
-  out.stocks[s.key] = { name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}), ...(s.mono ? { mono: true } : {}) };
+  out.stocks[s.key] = { ...(s.dev ? { dev: true } : {}), name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}), ...(s.mono ? { mono: true } : {}) };
   console.log(s.name, 'grey ramp', [0, 0.25, 0.5, 0.75, 1].map((v) => grey(v).join(',')).join(' | '));
   console.log('  grain σD at mid-grey', sig[5].map((x) => x.toFixed(4)).join(' '), ' σlogE', sigLogE[5].join(' '));
 }
