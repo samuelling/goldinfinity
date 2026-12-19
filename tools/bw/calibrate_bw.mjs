@@ -13,7 +13,7 @@
 //    silver, all fitted to Kodak's family of D-76 curves at several development times, which is what pins down
 //    how contrast grows with time. The granularity at a net density of 1.0 is the sheet's diffuse rms.
 // Then each other developer is given the activity that reaches the same contrast index in Kodak's time for it.
-// Usage: node tools/bw/calibrate_bw.mjs trix400|plusx125|tmax400        (FRESH=1 to ignore the last fit)
+// Usage: node tools/bw/calibrate_bw.mjs trix400|plusx125|tmax400|techpan|p3200        (FRESH=1 to ignore the last fit)
 import fs from 'fs';
 import * as S from '../../js/spectra.js';
 import * as K from '../../js/kinetics.js';
@@ -32,6 +32,17 @@ const cfg = {
     times: { mq: 5.5, mq11: 8.5, asc: 5.5, conc: 3.5 } },
   tmax400: { iso: 400, label: 'T 400', shape: 'tabular', areas: [2.0, 0.9, 0.35], silver: 3.6, rms: 10, refAgitation: 'inversions', granTime: 8,
     times: { mq: 7.5, mq11: 10.25, asc: 6.5, asc11: 9.25, conc: 5.5 } },
+  // Technical Pan: a fine, uniform cubic emulsion with extended red sensitivity, made for high contrast. Kodak gives D-76 curves
+  // at 6–12 minutes (contrast index about 1.2 to 2.5) and HC-110 (B) from 4 minutes; its pictorial use needed a special
+  // low-contrast developer, so in the app's developers it comes out stark, as it does in a standard developer. Rated at 25,
+  // the sheet's trial exposure index (the fit's speed point in D-76 at 6 minutes is about 20). Granularity:
+  // the sheet's 8 (HC-110 at dilution D, about the contrast of D-76 at 8 minutes).
+  techpan: { iso: 25, label: 'TP 25', shape: 'cubic', areas: [0.12, 0.06, 0.03], aMin: 0.01, silver: 3.5, rms: 8, refAgitation: 'inversions', granTime: 8,
+    times: { mq: 6, mq11: 8.5, asc: 6, asc11: 8.5, conc: 4 } },
+  // T-MAX P3200: big T-GRAIN tablets, rated at EI 3200 and developed for it (F-4001's times at EI 3200, 20 °C; the sheet
+  // has no D-76 1+1 time, so it gets D-76's plus a third). Curves: D-76 at 6, 7.5 and 10 minutes. Granularity 18 (D-76).
+  p3200: { iso: 3200, label: 'P 3200', shape: 'tabular', areas: [3.5, 1.5, 0.6], silver: 5, rms: 18, refAgitation: 'inversions', granTime: 10,
+    times: { mq: 14, mq11: 18.5, asc: 13.5, asc11: 18.5, conc: 10.5 } },
 }[stock];
 // the developers (generic names in the app): what sets each apart besides its activity
 //   mq: metol–hydroquinone–borax, stock (D-76)          mq11: the same diluted 1+1: half the developing agent, used up twice as fast where silver develops
@@ -91,7 +102,7 @@ function loss(par, parts) {
     // share of the light on a grain that it absorbs: a thick crystal takes up to about a third (blue, where silver
     // bromide itself absorbs), a thin tablet only what its dye monolayer takes
     const etaMax = cfg.shape === 'tabular' ? 0.15 : 0.3; if (p.eta > etaMax) e += 2 * Math.log10(p.eta / etaMax) ** 2;
-    if (p.area > 12) e += Math.log10(p.area / 12) ** 2; if (p.area < 0.05) e += 4 * Math.log10(0.05 / p.area) ** 2;
+    const aMin = cfg.aMin || 0.05; if (p.area > 12) e += Math.log10(p.area / 12) ** 2; if (p.area < aMin) e += 4 * Math.log10(aMin / p.area) ** 2;
     const sg = Math.abs(par[4 * j + 1]); if (sg > 1.4) e += (sg - 1.4) ** 2;
     if (p.coverage < 0.05) e += 0.05 * Math.log10(0.05 / p.coverage) ** 2;
     if (p.eta < 0.02) e += 2 * Math.log10(0.02 / p.eta) ** 2;   // a slow emulsion is slow because its grains are small, not because they are blind

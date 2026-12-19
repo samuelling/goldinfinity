@@ -40,8 +40,10 @@ export function wedge(film, { lut, A, Texp, apertureUm2 = APERTURE_UM2, chem = f
     for (const pop of pops[k]) for (const b of pop.bins) {
       lutLookup(lut, b.eta * b.area * A[k][i], Texp, p);
       const p3 = Math.max(0, 1 - p[0] - p[1] - p[2]);
-      const m1 = p[0] * f[0] + p[1] * f[1] + p[2] * f[2] + p3 * f[3];
-      const m2 = p[0] * f[0] * f[0] + p[1] * f[1] * f[1] + p[2] * f[2] * f[2] + p3 * f[3] * f[3];
+      // reversal films: the dye comes from what the first developer leaves, 1 − f of each grain
+      const g = film.reversal ? f.map((v) => 1 - v) : f;
+      const m1 = p[0] * g[0] + p[1] * g[1] + p[2] * g[2] + p3 * g[3];
+      const m2 = p[0] * g[0] * g[0] + p[1] * g[1] * g[1] + p[2] * g[2] * g[2] + p3 * g[3] * g[3];
       const c = b.area * pop.thick;                 // silver per grain
       ag[pop.rank] += b.num * c * m1;
       va[pop.rank] += b.num * c * c * m2 / apertureUm2;

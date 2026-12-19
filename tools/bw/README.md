@@ -1,6 +1,6 @@
 # Black-and-white films
 
-Three classic Kodak black-and-white negatives, modelled with the same grain engine as the colour films. The app sells them as **X 400** (Tri-X 400), **X 125** (Plus-X 125) and **T 400** (T-MAX 400).
+Five Kodak black-and-white negatives, modelled with the same grain engine as the colour films. The app sells them as **X 400** (Tri-X 400), **X 125** (Plus-X 125), **T 400** (T-MAX 400), **TP 25** (Technical Pan) and **P 3200** (T-MAX P3200).
 
 ## What is different from the colour films
 
@@ -36,6 +36,13 @@ The figures were digitised from the vector graphics of Kodak's data sheets:
 | F-4017 | Tri-X |
 | F-4018 | Plus-X |
 | F-4043 | T-MAX 400 |
+| P-255 (2003) | Technical Pan |
+| F-4001 (2018) | T-MAX P3200 |
+
+Two of these needed a decision:
+
+- **Technical Pan** was made for high contrast. Kodak gives D-76 curves at 6 to 12 minutes (contrast index 1.1 to 2.0) and its pictorial results needed TECHNIDOL, a special low-contrast developer the app doesn't have; so it is fitted to the D-76 family and comes out stark. It is rated at 25, the sheet's trial exposure index (its speed point in D-76 at 6 minutes is about 20). Its granularity target is the sheet's 8 in HC-110 at dilution D, about the contrast of D-76 at 8 minutes. It sees red out to 690 nm.
+- **T-MAX P3200**: the 2018 sheet's curves sit a decade to the right of the same film's curves in F-4016 (2002, page 26), which would make it slower than T-MAX 400. Kodak's nominal speed is EI 1000, as the 2002 placement gives, so its log H axis is moved one decade lower (`digitise_more.py`). It is rated at EI 3200 and developed for it (the sheet's times at EI 3200; D-76 1+1, not given, gets XTOL 1+1's).
 
 For each film the inputs are:
 
@@ -50,10 +57,12 @@ For each film the inputs are:
 | Tri-X 400 | 0.030 D | 16.8 (17) | 5.8 g/m² | 321 |
 | Plus-X 125 | 0.032 D | 9.9 (10) | 4.0 g/m² | 139 |
 | T-MAX 400 | 0.032 D | 10.2 (10) | 4.9 g/m² | 315 |
+| Technical Pan | 0.034 D | 8.0 (8) | 3.8 g/m² | 19 |
+| T-MAX P3200 | 0.025 D | 17.9 (18) | 4.8 g/m² | 1123 (D-76, 14 min) |
 
 ## Running
 
-`digitise_spectral.py` and `digitise_curves.py` read the curves out of the sheets' PDFs (put them in `tools/bw/pdf/`, from Kodak Alaris; they are not in this repo) into `digitised/`. `make_profiles.py` turns those into `data/film_*.json` and `data/paper_vc.json`.
+`digitise_spectral.py` and `digitise_curves.py` (and `digitise_more.py`, for Technical Pan and P3200) read the curves out of the sheets' PDFs (put them in `tools/bw/pdf/`, from Kodak Alaris; they are not in this repo) into `digitised/`. `make_profiles.py` turns those into `data/film_*.json` and `data/paper_vc.json`.
 
 ```
 python3 tools/bw/make_profiles.py               # film and paper profiles

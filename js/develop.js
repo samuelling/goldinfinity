@@ -24,6 +24,14 @@
 // of the accumulated "chemical time" θ of its neighbourhood.
 // Chemistry lives on a grid of cells (cell x cell pixels); grains are evaluated per pixel
 // with θ interpolated between cells.
+//
+// Reversal (slide) films (film.reversal): this is their first developer, a black-and-white one. It develops the
+// exposed grains to silver and makes no dye; the silver it develops releases iodide, which holds back development
+// nearby and in the other layers (the interimage effects that give these films their colour). Then the film is
+// fogged (chemically in E-6, by light, layer by layer, in K-14) and every grain the first developer left is developed
+// to completion in a colour developer, its dye coupled where it lies: the dye follows the silver halide that is LEFT,
+// which is what makes the picture a positive. In E-6 the couplers are coated in the film (dyeCap is what each
+// sub-layer can make); in K-14 they are in the three colour developers, and nothing but the silver limits the dye.
 
 import { NCAT, NSUB, NS } from './emulsion.js';
 
@@ -70,6 +78,7 @@ export function createDevelop({ W, H, S, E = S, pxUm, film, chem = {}, cell = 2,
   const perSub = (v) => (Array.isArray(v) ? v : [v, v, v]);
   const dyeY = film.dyeYield.map(perSub), dyeCap = film.dyeCap.map(perSub);
   const dyeOf = (k, r, a) => dyeCap[k][r] * (1 - Math.exp(-dyeY[k][r] * a / dyeCap[k][r]));
+  const rev = !!film.reversal;
   // tabulate devFrac(θ) per grain class for speed
   const TH_STEP = 0.25, TH_N = 16000;
   const frTab = taus.map((tau) => Float32Array.from({ length: TH_N + 1 }, (_, i) => devFrac(i * TH_STEP, tau, P.growth)));
@@ -117,12 +126,12 @@ export function createDevelop({ W, H, S, E = S, pxUm, film, chem = {}, cell = 2,
         const so = (c * 3 + k) * NS; let ag1 = 0, d1 = 0;
         for (let r = 0; r < NSUB; r++) { // silver and dye of each sub-layer at the new chemical time
           let a = 0; for (let q = 0; q < NCAT; q++) { const s = Sc[so + r * NCAT + q]; if (s > 0) a += s * fr(q, th1); }
-          ag1 += a; d1 += dyeOf(k, r, a);
+          ag1 += a; if (!rev) d1 += dyeOf(k, r, a);
         }
         const dAg = ag1 - agC[c * 3 + k]; agC[c * 3 + k] = ag1;
         const d0 = dyeC[c * 3 + k];
         dyeC[c * 3 + k] = d1;
-        inh[c * 3 + k] += P.dirRelease * (d1 - d0) - (P.inhDecay + 0.3 * kex) * inh[c * 3 + k] * dt;
+        inh[c * 3 + k] += P.dirRelease * (rev ? dAg : d1 - d0) - (P.inhDecay + 0.3 * kex) * inh[c * 3 + k] * dt;
         agRate += dAg;
       }
       dev[c] += kex * (1 - dev[c]) * dt - P.alphaD * agRate;
@@ -157,9 +166,12 @@ export function createDevelop({ W, H, S, E = S, pxUm, film, chem = {}, cell = 2,
           const th = (theta[(y0 * CW + x0) * 3 + k] * (1 - wx) + theta[(y0 * CW + x1) * 3 + k] * wx) * (1 - wy) + (theta[(y1 * CW + x0) * 3 + k] * (1 - wx) + theta[(y1 * CW + x1) * 3 + k] * wx) * wy;
           const so = (i * 3 + k) * NS; let at = 0, d = 0;
           for (let r = 0; r < NSUB; r++) {
-            let a = 0, e = 0;
-            for (let q = 0; q < NCAT; q++) { const f = fr(q, th); a += S[so + r * NCAT + q] * f; e += E[so + r * NCAT + q] * f; }
-            at += a; d += dyeOf(k, r, e) + dyeY[k][r] * Math.exp(-dyeY[k][r] * e / dyeCap[k][r]) * (a - e);
+            let a = 0, e = 0, ta = 0, te = 0;
+            for (let q = 0; q < NCAT; q++) { const f = fr(q, th), sa = S[so + r * NCAT + q], se = E[so + r * NCAT + q]; a += sa * f; e += se * f; ta += sa; te += se; }
+            at += a;
+            // reversal: the colour developer develops what the first developer left (pixel: ta − a; expected: te − e)
+            if (rev) { const ra = ta - a, re = te - e; d += dyeOf(k, r, re) + dyeY[k][r] * Math.exp(-dyeY[k][r] * re / dyeCap[k][r]) * (ra - re); }
+            else d += dyeOf(k, r, e) + dyeY[k][r] * Math.exp(-dyeY[k][r] * e / dyeCap[k][r]) * (a - e);
           }
           ag[i * 3 + k] = at;
           dye[i * 3 + k] = d;

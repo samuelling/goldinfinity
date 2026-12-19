@@ -6,7 +6,7 @@
 // full grain-level simulation (density noise turned into log-exposure noise).
 // Writes luts/*.cube (for Photoshop, DaVinci, Final Cut, Affinity, LUT-capable phone apps)
 // and data/filters.json for the in-browser filter.
-// Usage: node tools/make_luts.mjs
+// Usage: node tools/make_luts.mjs          (ONLY=gold100,e100vs: just those)
 import fs from 'fs';
 import * as S from '../js/spectra.js';
 import { uplift, daylightFilter } from '../js/photo.js';
@@ -44,18 +44,29 @@ const STOCKS = [
   { key: 'trix400', name: 'X 400', calib: 'data/calib_trix400.json', prof: 'data/film_trix400.json', ...BW(0.016) },
   { key: 'plusx125', name: 'X 125', calib: 'data/calib_plusx125.json', prof: 'data/film_plusx125.json', ...BW(0.016) },
   { key: 'tmax400', name: 'T 400', calib: 'data/calib_tmax400.json', prof: 'data/film_tmax400.json', ...BW(0.011) },
+  { key: 'techpan', name: 'TP 25', calib: 'data/calib_techpan.json', prof: 'data/film_techpan.json', ...BW(0.008) },
+  { key: 'p3200', name: 'P 3200', calib: 'data/calib_p3200.json', prof: 'data/film_p3200.json', ...BW(0.011) },
+  // slides (tools/slides): colour reversal films, seen on a light box; an antihalation layer or carbon backing keeps the halo low
+  { key: 'kodachrome64', name: 'K 64', calib: 'data/calib_kodachrome64.json', prof: 'data/film_kodachrome64.json', slide: true, halation: [0.009, 0.0024, 0.0006] },
+  { key: 'e100vs', name: 'E 100', calib: 'data/calib_e100vs.json', prof: 'data/film_e100vs.json', slide: true, halation: [0.009, 0.0024, 0.0006] },
   { key: 'vision3_50d', name: 'S 50D', calib: 'data/calib_vision3_50d.json', prof: 'data/film_vision3_50d.json', ...SUPER },
   { key: 'vision3_200t', name: 'S 200T', calib: 'data/calib_vision3_200t.json', prof: 'data/film_vision3_200t.json', ...SUPER, filter: true },
   { key: 'vision3_500t', name: 'S 500T', calib: 'data/calib_vision3_500t.json', prof: 'data/film_vision3_500t.json', ...SUPER, filter: true },
 ];
 const N = 33, T = 5500, PX_REF = 36000 / 768;
 fs.mkdirSync(root + 'luts', { recursive: true });
+// ONLY=key,key: rebuild just those films into the existing data/filters.json (the rest keep theirs; order as STOCKS)
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
+const prev = ONLY ? read('data/filters.json').stocks : {};
 const out = { size: N, pxRefUm: PX_REF, stocks: {} };
 
 for (const s of STOCKS) {
+  if (ONLY && !ONLY.includes(s.key)) { if (prev[s.key]) out.stocks[s.key] = prev[s.key]; continue; }
   const film = read(s.calib), prof = S.prepareProfile(read(s.prof));
   const lut = film.kinetics ? Float32Array.from(read('data/' + film.kinetics).data) : lutShared;   // a film's own latent-image kinetics
-  const M = PR.prepPrintModel(prof, papers[s.paper || 'edge']), pops = populations(film);
+  const nf = film.fitted ? film.fitted[0].length : 0;
+  const midI = film.logE ? film.logE.findIndex((x) => Math.abs(x) < 1e-6) : -1;
+  const M = s.slide ? PR.prepSlideModel(prof, [0, 1, 2].map((k) => Math.max(0, film.fitted[k][nf - 1] - film.base)), [0, 1, 2].map((k) => film.fitted[k][midI] - film.base)) : PR.prepPrintModel(prof, papers[s.paper || 'edge']), pops = populations(film);
   const Mx = uplift(prof, T, s.filter ? daylightFilter() : null), Hmid = S.midgrayH(film.iso), texp = s.texp || 1 / 125;
   const lin = (v) => S.srgbDecode(v);
   const cells = N * N * N + 3, Sarr = new Float32Array(cells * 3 * NS), tmp = new Float64Array(NS);
@@ -80,7 +91,7 @@ for (const s of STOCKS) {
   // 0.92) and its 5th a shadow (0.12, 3.7 stops under mid-grey), since it can't see a picture's own range the way the lab does
   if (s.mono) { const a = PR.autoPrintMono(M, bal.logG, PR.paperGrades(M), r.dye[(cells - 2) * 3], r.dye[(cells - 1) * 3]); bal.logG = bal.logG.map((v, k) => v + a.shift[k]); console.log('  printer: grade', a.grade.toFixed(1)); }
   const img = PR.renderPrint(M, r.dye, r.ag, cells, 1, { logG: bal.logG, float: true });
-  let cube = `TITLE "GoldInfinity ${s.name}"\n# ${s.mono ? `Physically simulated black-and-white negative (${s.name}), developed in metol–hydroquinone, printed on variable-contrast paper at grade 2` : s.paper === 'p2383' ? `Physically simulated motion-picture colour negative (${s.name}), ECN-2, printed on print film and projected` : `Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper`}.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
+  let cube = `TITLE "GoldInfinity ${s.name}"\n# ${s.slide ? `Physically simulated colour reversal film (${s.name}), first developer, reversal and colour development, the slide seen on a 5000 K light box` : s.mono ? `Physically simulated black-and-white negative (${s.name}), developed in metol–hydroquinone, printed on variable-contrast paper at grade 2` : s.paper === 'p2383' ? `Physically simulated motion-picture colour negative (${s.name}), ECN-2, printed on print film and projected` : `Physically simulated Kodak ${s.name} colour negative, standard C-41, optical print on colour paper`}.\n# Input: sRGB-encoded image, 18% grey = box-speed exposure. Made by GoldInfinity (linglab.org/goldinfinity).\nLUT_3D_SIZE ${N}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n`;
   const bytes = new Uint8Array(N * N * N * 4);
   for (let i = 0; i < N * N * N; i++) {
     cube += `${img[i * 4].toFixed(6)} ${img[i * 4 + 1].toFixed(6)} ${img[i * 4 + 2].toFixed(6)}\n`;
@@ -109,10 +120,10 @@ for (const s of STOCKS) {
   if (s.mono) for (let i = 0; i < LE.length; i++) { sig[i] = [sig[i][0], sig[i][0], sig[i][0]]; mean[i] = [mean[i][0], mean[i][0], mean[i][0]]; }   // one silver record
   const sigLogE = LE.map((_, i) => [0, 1, 2].map((k) => {
     const a = Math.max(0, i - 1), b = Math.min(LE.length - 1, i + 1);
-    const slope = Math.max(0.12, (mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));
+    const slope = Math.max(0.12, Math.abs(mean[b][k] - mean[a][k]) / (LE[b] - LE[a]));   // (a slide's curve falls)
     return +(sig[i][k] / slope).toFixed(4);
   }));
-  out.stocks[s.key] = { ...(s.dev ? { dev: true } : {}), name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}), ...(s.mono ? { mono: true } : {}) };
+  out.stocks[s.key] = { ...(s.dev ? { dev: true } : {}), name: s.name, iso: film.iso, source: film.source || '', lut: Buffer.from(bytes).toString('base64'), grain: { logE: LE, sigLogE, sigmaD: sig.map((x) => x.map((y) => +y.toFixed(4))) }, halation: s.halation || [0.045, 0.012, 0.003], ...(s.frameUm ? { frameUm: s.frameUm } : {}), ...(s.mono ? { mono: true } : {}), ...(s.slide ? { slide: true } : {}) };
   console.log(s.name, 'grey ramp', [0, 0.25, 0.5, 0.75, 1].map((v) => grey(v).join(',')).join(' | '));
   console.log('  grain σD at mid-grey', sig[5].map((x) => x.toFixed(4)).join(' '), ' σlogE', sigLogE[5].join(' '));
 }

@@ -47,6 +47,18 @@ The **Grain by grain** tab puts a real photo (RAW, JPEG, PNG or HEIC) through th
 
 The homages are in the Lab and Grain by grain tabs, and as .cube LUTs.
 
+Also in the Lab (and the app), each from its own Kodak data sheet:
+
+| | Stock | Data |
+|---|---|---|
+| X 400, X 125, T 400 | Tri-X 400, Plus-X 125, T-MAX 400 (black and white) | `tools/bw/`: F-4017, F-4018, F-4043 |
+| TP 25 | Technical Pan (black and white: very fine grain, red sensitivity to 690 nm) | `tools/bw/`: P-255 (2003) |
+| P 3200 | T-MAX P3200 (black and white, rated EI 3200) | `tools/bw/`: F-4001 (2018), its log H axis moved a decade to agree with F-4016 (2002) |
+| K 64 | Kodachrome 64 (slide, Process K-14) | `tools/slides/`: E-55 (2009) |
+| E 100 | Ektachrome E100VS (slide, Process E-6) | `tools/slides/`: E-163 (2001) |
+
+Slides are colour reversal films: `js/develop.js` runs their black-and-white first developer (no dye; the silver it develops releases iodide that holds back development nearby and in the other layers), then makes dye from every grain it left, and `js/print.js` shows the slide on a light box instead of printing it. `tools/slides/README.md` has the details.
+
 ## Pipeline
 
 1. **Light** (`js/tracer.js`, `js/spectra.js`, `js/scene.js`): WebGL2 spectral path tracer (hero-wavelength sampling, four wavelengths per path). The Sun is a 5778 K black body behind a Rayleigh + aerosol atmosphere; the sky is the scattered light. Absolute radiometric units throughout.

@@ -35,6 +35,27 @@ export function prepPrintModel(filmProf, paperProf) {
   };
 }
 
+// A slide (colour reversal film) is not printed: the film is the picture, seen by the light that comes through it. Its
+// "print" here is the slide itself on a 5000 K light box (D50) in a dim room, where the eye takes the clearest film
+// as white: what the light box gives through the slide's D-min (dminDye, its dye there; the base is added) is
+// scaled to the display's white. The paper's slots hold the film's own dyes and base, and its "densities" are the
+// slide's dye amounts themselves (renderPrint; the GPU lab's slide stock does the same with an identity curve).
+// A slide is seen in a dim room, so the eye also adapts part of the way to the picture itself: midDye (the slide's dye
+// for a mid-grey in daylight), if given, is taken a share `adapt` of the way to the light box's white (von Kries, in XYZ).
+export function prepSlideModel(filmProf, dminDye = [0, 0, 0], midDye = null, adapt = 0.6) {
+  const M = prepPrintModel(filmProf, { sensE: [0, 1, 2].map(() => S.LAMBDA.map(() => 0)), dye: filmProf.dye, base: filmProf.base, logE: [0, 1], curves: [[0, 1], [0, 1], [0, 1]], raw: {} });
+  M.slide = true;
+  if (midDye) {
+    const T = new Float64Array(NB); for (let i = 0; i < NB; i++) T[i] = Math.pow(10, -(midDye[0] * M.papDye[0][i] + midDye[1] * M.papDye[1][i] + midDye[2] * M.papDye[2][i] + M.papBase[i]));
+    const g = xyzFromSpectrum(M, T, M.d50, M.n50), w = xyzFromSpectrum(M, new Float64Array(NB).fill(1), M.d50, M.n50);
+    M.adapt = [Math.pow((w[0] / w[1]) / (g[0] / g[1]), adapt), 1, Math.pow((w[2] / w[1]) / (g[2] / g[1]), adapt)];
+  }
+  let Y = 0;
+  for (let i = 0; i < NB; i++) { const D = dminDye[0] * M.papDye[0][i] + dminDye[1] * M.papDye[1][i] + dminDye[2] * M.papDye[2][i] + M.papBase[i]; Y += M.d50[i] * Math.pow(10, -D) * M.cmf[i][1]; }
+  M.slideGain = 0.98 * M.n50 / Y;
+  return M;
+}
+
 // dichroic filter pack, CC units (density x 100) in the complementary band
 export function filterDensity(lam, { y = 0, m = 0, c = 0 }) {
   const band = (l, a, b) => 1 / (1 + Math.exp(-(l - a) / 6)) * (1 - 1 / (1 + Math.exp(-(l - b) / 6)));
@@ -110,6 +131,7 @@ export function neutralPaperDensities(M) {
 // Auto-balance like a printer: find per-layer exposure so that a reference area of the
 // negative prints as neutral grey. Returns gains, plus the equivalent filter pack.
 export function balancePrint(M, refDye, refAgD = 0) {
+  if (M.slide) return { logG: [0, 0, 0], pack: { y: 0, m: 0, c: 0 } };   // nothing to balance: the slide is what it is
   const D = negDensity(M, refDye, refAgD, new Float64Array(NB));
   const E = paperExposure(M, D, new Float64Array(NB), [0, 0, 0]);
   if (M.mono) return balanceMono(M, E);
@@ -191,11 +213,14 @@ export function renderPrint(M, dye, ag, W, H, { logG, exposureStops = 0, extraCC
   for (let p = 0; p < W * H; p++) {
     dd[0] = dye[p * 3]; dd[1] = dye[p * 3 + 1]; dd[2] = dye[p * 3 + 2];
     const agD = bleach ? 0 : silverDensity * (ag[p * 3] + ag[p * 3 + 1] + ag[p * 3 + 2]);
-    negDensity(M, dd, agD, D);
-    paperExposure(M, D, filt, E);
-    for (let k = 0; k < 3; k++) pd[k] = S.interpCurve(M.papLogE, M.papCurves[k], Math.log10(Math.max(1e-30, E[k])) + logG[k] + off);
+    if (M.slide) { for (let k = 0; k < 3; k++) pd[k] = Math.max(0, dd[k] + logG[k] + off); }   // a slide: its own dyes (a "reprint" is a duplicate, denser or thinner)
+    else {
+      negDensity(M, dd, agD, D);
+      paperExposure(M, D, filt, E);
+      for (let k = 0; k < 3; k++) pd[k] = S.interpCurve(M.papLogE, M.papCurves[k], Math.log10(Math.max(1e-30, E[k])) + logG[k] + off);
+    }
     for (let i = 0; i < NB; i++) T[i] = printReflectance(M, pd[0] * M.papDye[0][i] + pd[1] * M.papDye[1][i] + pd[2] * M.papDye[2][i] + M.papBase[i]);
-    toSRGB8(xyzFromSpectrum(M, T, M.d50, M.n50), img, p * 4, 1.0);
+    toSRGB8(xyzFromSpectrum(M, T, M.d50, M.n50), img, p * 4, M.slideGain || 1.0);
   }
   return img;
 }

@@ -12,6 +12,8 @@ FILMS = {
   'trix400': ('trix', 0.25, 0.05, 'Tri-X 400 (400TX)', 'Kodak F-4017'),
   'plusx125': ('plusx', 0.23, 0.05, 'Plus-X 125 (125PX)', 'Kodak F-4018'),
   'tmax400': ('tmax', 0.19, 0.02, 'T-MAX 400 (400TMY)', 'Kodak F-4043'),
+  'techpan': ('techpan', 0.11, 0.03, 'Technical Pan (TP)', 'Kodak P-255 (2003)'),   # ESTAR-AH base with its 0.1 neutral density built in
+  'p3200': ('p3200', 0.2, 0.02, 'T-MAX P3200 (P3200TMZ)', 'Kodak F-4001 (2018)'),
 }
 def sens(key):
     cs = [c for c in spec[key] if c['nm'][-1] - c['nm'][0] > 150]
@@ -27,7 +29,7 @@ for k, (sk, base, warm, name, sheet) in FILMS.items():
     ag = 1 + warm * (555 - L) / 100                        # developed silver: nearly neutral, a little denser in the blue
     ref = char[sk]['curves']
     le = np.linspace(-4, 1, 101)
-    mid = min(ref, key=lambda c: abs(c['min'] - {'trix': 8, 'tmax': 8, 'plusx': 5}[sk]))
+    mid = min(ref, key=lambda c: abs(c['min'] - {'trix': 8, 'tmax': 8, 'plusx': 5, 'techpan': 6, 'p3200': 10}[sk]))
     D = np.interp(le, mid['logH'], mid['D'], left=np.nan, right=np.nan)
     prof = {
         'stock': k, 'name': name, 'type': 'negative', 'support': 'film', 'channel_order': 'RGB', 'mono': True,

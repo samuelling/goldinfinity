@@ -5,7 +5,7 @@
 // electrons arrive faster than silver ions can follow, and scatter onto new sites). Kodak's table gives the
 // extra exposure each film needs at each shutter time; here those two clocks (and how strongly concurrent
 // electrons scatter) are chosen so that a grain's 50 % latent-image threshold moves by the same amounts.
-// Usage: node tools/bw/fit_kinetics.mjs trix400|plusx125|tmax400   → data/kin_<film>.json (+ its LUT)
+// Usage: node tools/bw/fit_kinetics.mjs trix400|plusx125|tmax400|techpan|p3200   → data/kin_<film>.json (+ its LUT)
 import fs from 'fs';
 import * as K from '../../js/kinetics.js';
 
@@ -14,6 +14,10 @@ export const RECIPROCITY = {
   trix400: [[1e-5, 1], [1e-4, 0.5], [1e-3, 0], [1e-2, 0], [1e-1, 0], [1, 1], [10, 2], [100, 3]],
   plusx125: [[1e-5, 1], [1e-4, 0.5], [1e-3, 0], [1e-2, 0], [1e-1, 0], [1, 1], [10, 2], [100, 3]],
   tmax400: [[1e-4, 0], [1e-3, 0], [1e-2, 0], [1e-1, 0], [1, 0], [10, 1 / 3], [100, 1.5]],
+  // P-255: none from 1/10,000 s to 1 s (the sheet changes development instead), +½ stop at 10 s, +1½ at 100 s
+  techpan: [[1e-4, 0], [1e-3, 0], [1e-2, 0], [1e-1, 0], [1, 0], [10, 0.5], [100, 1.5]],
+  // F-4001 lists none from 1/10,000 s to 1 s and stops there: past it, T-MAX 400's (the same T-GRAIN family)
+  p3200: [[1e-4, 0], [1e-3, 0], [1e-2, 0], [1e-1, 0], [1, 0], [10, 1 / 3], [100, 1.5]],
 };
 const film = process.argv[2] || 'trix400';
 // GRAIN_TARGET: the same table re-aimed for a single grain. A film's speed point sits on its slowest-to-respond grains,
